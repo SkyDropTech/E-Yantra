@@ -116,11 +116,20 @@ class AlertResponse(AlertBase):
     model_config = ConfigDict(from_attributes=True)
     id: str
     status: str
+    assignee: Optional[str] = None
+    operator_task: Optional[str] = None
     created_at: datetime.datetime
     resolved_at: Optional[datetime.datetime] = None
 
 class AlertStatusUpdate(BaseModel):
     status: str # pending, acknowledged, resolved
+
+class AlertAssignmentUpdate(BaseModel):
+    assignee: Optional[str] = Field(None, max_length=100)
+    operator_task: Optional[str] = Field(None, max_length=2000)
+
+class VideoInferenceSettings(BaseModel):
+    confidence_floor: float = Field(ge=0.1, le=0.95)
 
 # --- Dashboard & Telemetry Summaries ---
 class TelemetryResponse(BaseModel):

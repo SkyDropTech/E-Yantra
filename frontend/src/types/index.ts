@@ -128,6 +128,8 @@ export interface AlertItem {
   cameraId?: string;
   description: string;
   evidence?: string;
+  assignee?: string | null;
+  operator_task?: string | null;
   status: 'pending' | 'acknowledged' | 'resolved';
 }
 

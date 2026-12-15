@@ -127,6 +127,8 @@ class Alert(Base):
     description = Column(Text, nullable=False)
     evidence = Column(Text, nullable=True)
     status = Column(String(20), default="pending")      # pending, acknowledged, resolved
+    assignee = Column(String(100), nullable=True)
+    operator_task = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now)
     resolved_at = Column(DateTime, nullable=True)
 

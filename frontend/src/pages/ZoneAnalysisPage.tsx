@@ -1,382 +1,206 @@
-import React, { useState } from 'react';
-import {
-  Map,
-  Download,
-  AlertTriangle,
-  Camera,
-  Activity,
-  Layers,
-  Sparkles,
-  Leaf,
-  Calendar,
-  CheckCircle2,
-  TrendingUp,
-  AlertCircle,
-} from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { AlertTriangle, Camera, Download, MapPin, Wifi, WifiOff } from 'lucide-react';
 import { PageHeader } from '../components/common/PageHeader';
-import { Badge } from '../components/common/Badge';
 import { StatCard } from '../components/common/StatCard';
-import { ZONE_SUMMARIES, SPECIES_RECORDS } from '../data/mockData';
-import type { ZoneId } from '../types';
+import { Badge } from '../components/common/Badge';
+import { fetchAlerts, fetchCameras, fetchDailyActivity, fetchDetections, fetchZones, getExportCsvUrl } from '../services/api';
+
+type ZoneRecord = {
+  id: string;
+  name: string;
+  habitat_description?: string;
+  total_cameras: number;
+  online_cameras: number;
+  offline_cameras: number;
+  total_detections: number;
+  uptime_percentage: number;
+};
+type ZoneDetection = {
+  id: string;
+  image_url: string;
+  species_name: string;
+  confidence: number;
+  camera_id: string;
+  zone_id: string;
+  timestamp: string;
+};
+type DayRecord = { date: string; total: number; [zone: string]: number | string };
 
 export const ZoneAnalysisPage: React.FC = () => {
-  const [selectedZoneId, setSelectedZoneId] = useState<ZoneId>('Zone A');
-  const zoneData = ZONE_SUMMARIES[selectedZoneId];
+  const [zones, setZones] = useState<ZoneRecord[]>([]);
+  const [cameras, setCameras] = useState<any[]>([]);
+  const [detections, setDetections] = useState<ZoneDetection[]>([]);
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [dailyActivity, setDailyActivity] = useState<DayRecord[]>([]);
+  const [selectedZoneId, setSelectedZoneId] = useState('Zone A');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const zoneTabs: Array<{ id: ZoneId; label: string; sub: string }> = [
-    { id: 'Zone A', label: 'Zone A', sub: 'North Ridge' },
-    { id: 'Zone B', label: 'Zone B', sub: 'Waterhole' },
-    { id: 'Zone C', label: 'Zone C', sub: 'Trail' },
-    { id: 'Zone D', label: 'Zone D', sub: 'Valley' },
-  ];
+  useEffect(() => {
+    Promise.all([fetchZones(), fetchCameras(), fetchDetections(), fetchAlerts(), fetchDailyActivity()])
+      .then(([zoneRows, cameraRows, detectionRows, alertRows, dailyRows]) => {
+        setZones(zoneRows);
+        setCameras(cameraRows);
+        setDetections(detectionRows);
+        setAlerts(alertRows);
+        setDailyActivity(dailyRows);
+        if (zoneRows.length && !zoneRows.some((zone: ZoneRecord) => zone.id === selectedZoneId)) {
+          setSelectedZoneId(zoneRows[0].id);
+        }
+      })
+      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : 'Could not load zone data.'))
+      .finally(() => setLoading(false));
+  }, []);
 
-  // Species in this zone
-  const zoneSpecies = SPECIES_RECORDS.map((sp) => ({
-    name: sp.name,
-    detections: sp.zonePresence[selectedZoneId],
-    estimatedUnique: Math.ceil(sp.zonePresence[selectedZoneId] * 0.18),
-    percentage: Math.round((sp.zonePresence[selectedZoneId] / zoneData.totalDetections) * 100),
-  })).filter((s) => s.detections > 0);
-
-  // Heatmap matrix days vs species
-  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const heatmapSpecies = ['Chital (Deer)', 'Wild Boar', 'Monkey', 'Sambar Deer', 'Leopard', 'Peacock', 'Sloth Bear', 'Others'];
-
-  // Intensity generator
-  const getIntensityClass = (sp: string, dIdx: number) => {
-    const seed = (sp.charCodeAt(0) + dIdx * 7) % 5;
-    switch (seed) {
-      case 0: return 'bg-emerald-50';
-      case 1: return 'bg-emerald-200';
-      case 2: return 'bg-emerald-400';
-      case 3: return 'bg-emerald-600';
-      default: return 'bg-emerald-800 text-white';
-    }
-  };
+  const selectedZone = zones.find((zone) => zone.id === selectedZoneId);
+  const zoneCameras = cameras.filter((camera) => camera.zone_id === selectedZoneId);
+  const zoneDetections = detections.filter((detection) => detection.zone_id === selectedZoneId);
+  const zoneAlerts = alerts.filter((alert) => alert.zone_id === selectedZoneId && alert.status !== 'resolved');
+  const speciesCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    zoneDetections.forEach((detection) => counts.set(detection.species_name, (counts.get(detection.species_name) || 0) + 1));
+    return Array.from(counts.entries()).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  }, [zoneDetections]);
+  const zoneTimeline = dailyActivity.slice(-14).map((row) => ({
+    date: new Date(`${row.date}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+    detections: Number(row[selectedZoneId] || 0),
+  }));
+  const totalAlerts = alerts.filter((alert) => alert.status !== 'resolved').length;
+  const cameraImages = zoneDetections.slice(0, 6);
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Zone Analysis"
-        subtitle="Detailed analysis of wildlife activity, species presence, camera performance and key insights across forest zones."
-        actions={
-          <button className="px-3.5 py-2 bg-emerald-800 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs transition">
-            <Download className="w-3.5 h-3.5" />
-            <span>Export Report</span>
-          </button>
-        }
+        title="Zone Operations"
+        subtitle="Compare live camera health, saved detections, and open incidents across configured zones."
+        tagline="Field Intelligence"
+        actions={selectedZone && <a href={getExportCsvUrl(selectedZone.id)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"><Download className="h-4 w-4" /> Export zone data</a>}
       />
 
-      {/* Top Monitored Overview Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-xs">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase">Zones Monitored</div>
-          <div className="text-xl font-bold text-stone-900 mt-1">4</div>
-          <div className="text-[10px] text-stone-400">Total sectors</div>
-        </div>
-        <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-xs">
-          <div className="text-[10px] font-semibold text-emerald-600 uppercase">Cameras Online</div>
-          <div className="text-xl font-bold text-emerald-700 mt-1">92 / 108</div>
-          <div className="text-[10px] text-emerald-600 font-medium">85% uptime</div>
-        </div>
-        <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-xs">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase">Total Detections</div>
-          <div className="text-xl font-bold text-stone-900 mt-1">1,248</div>
-          <div className="text-[10px] text-emerald-600 font-medium">↑ 12% vs last week</div>
-        </div>
-        <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-xs">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase">Unique Animals (Est.)</div>
-          <div className="text-xl font-bold text-stone-900 mt-1">186</div>
-          <div className="text-[10px] text-emerald-600 font-medium">↑ 8% vs last week</div>
-        </div>
-        <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-xs">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase">Total Species</div>
-          <div className="text-xl font-bold text-stone-900 mt-1">23</div>
-          <div className="text-[10px] text-stone-400">Identified</div>
-        </div>
-        <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-xs">
-          <div className="text-[10px] font-semibold text-amber-600 uppercase">Rare Records</div>
-          <div className="text-xl font-bold text-amber-600 mt-1">4</div>
-          <div className="text-[10px] text-amber-600 font-medium">Needs review</div>
-        </div>
+      {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard title="Configured zones" value={zones.length} subtitle="Live database records" icon={MapPin} />
+        <StatCard title="Cameras in zone" value={zoneCameras.length} subtitle={`${zoneCameras.filter((camera) => camera.status === 'online').length} online`} icon={Camera} iconBgColor="bg-sky-50" iconColor="text-sky-700" />
+        <StatCard title="Saved detections" value={selectedZone?.total_detections ?? 0} subtitle="All-time zone total" icon={Wifi} iconBgColor="bg-emerald-50" iconColor="text-emerald-700" />
+        <StatCard title="Open incidents" value={totalAlerts} subtitle={`${zoneAlerts.length} in selected zone`} icon={AlertTriangle} iconBgColor="bg-amber-50" iconColor="text-amber-700" />
       </div>
 
-      {/* Zone Selector Buttons */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {zoneTabs.map((z) => (
-          <button
-            key={z.id}
-            onClick={() => setSelectedZoneId(z.id)}
-            className={`p-4 rounded-xl border text-left transition duration-150 flex items-center justify-between ${
-              selectedZoneId === z.id
-                ? 'bg-emerald-800 text-white border-emerald-900 shadow-sm'
-                : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
-            }`}
-          >
-            <div>
-              <div className="font-bold text-sm">{z.label}</div>
-              <div className={`text-xs mt-0.5 ${selectedZoneId === z.id ? 'text-emerald-200' : 'text-stone-400'}`}>
-                {z.sub}
-              </div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {zones.map((zone) => (
+          <button key={zone.id} onClick={() => setSelectedZoneId(zone.id)} className={`rounded-xl border p-4 text-left transition ${selectedZoneId === zone.id ? 'border-emerald-700 bg-emerald-900 text-white shadow-sm' : 'border-stone-200 bg-white text-stone-800 hover:border-emerald-300'}`}>
+            <div className="flex items-start justify-between gap-2">
+              <span>
+                <span className="block text-xs font-semibold uppercase tracking-wide opacity-70">{zone.id}</span>
+                <span className="mt-1 block font-semibold">{zone.name}</span>
+              </span>
+              <Badge variant={selectedZoneId === zone.id ? 'online' : 'neutral'} size="sm">{zone.uptime_percentage}%</Badge>
             </div>
-            <span className={`text-xs font-mono font-semibold px-2 py-0.5 rounded ${
-              selectedZoneId === z.id ? 'bg-emerald-900 text-emerald-200' : 'bg-stone-100 text-stone-600'
-            }`}>
-              {ZONE_SUMMARIES[z.id].totalCameras} Cams
-            </span>
+            <div className="mt-3 flex items-center justify-between text-xs opacity-80">
+              <span>{zone.total_cameras} cameras</span>
+              <span>{zone.total_detections} detections</span>
+            </div>
           </button>
         ))}
       </div>
 
-      {/* Selected Zone Header & Specific KPIs */}
-      <div className="bg-white rounded-xl border border-stone-200/80 p-5 shadow-xs space-y-4">
-        <div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-bold text-stone-900">
-              {selectedZoneId} – {zoneData.name}
-            </h2>
-            <div className="flex items-center gap-2">
-              <span className="text-xs bg-stone-50 border border-stone-200 px-2.5 py-1 rounded text-stone-600">
-                Compare with: <strong>Previous 7 days</strong>
-              </span>
-            </div>
-          </div>
-          <p className="text-xs text-stone-500 mt-1">{zoneData.habitatDescription}</p>
-        </div>
-
-        {/* 6 Micro Stats for the Selected Zone */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-3 border-t border-stone-100">
-          <div className="p-3 bg-stone-50 rounded-lg">
-            <div className="text-[10px] text-stone-400 font-semibold uppercase">Total Cameras</div>
-            <div className="text-base font-bold text-stone-900 mt-0.5">{zoneData.totalCameras}</div>
-            <div className="text-[10px] text-emerald-600 font-medium">
-              {zoneData.onlineCameras} Online • {zoneData.offlineCameras} Offline
-            </div>
-          </div>
-
-          <div className="p-3 bg-stone-50 rounded-lg">
-            <div className="text-[10px] text-stone-400 font-semibold uppercase">Total Detections</div>
-            <div className="text-base font-bold text-stone-900 mt-0.5">{zoneData.totalDetections}</div>
-            <div className="text-[10px] text-emerald-600 font-medium">↑ 14% vs last week</div>
-          </div>
-
-          <div className="p-3 bg-stone-50 rounded-lg">
-            <div className="text-[10px] text-stone-400 font-semibold uppercase">Unique Animals (Est.)</div>
-            <div className="text-base font-bold text-stone-900 mt-0.5">{zoneData.estimatedUniqueAnimals}</div>
-            <div className="text-[10px] text-emerald-600 font-medium">↑ 9% vs last week</div>
-          </div>
-
-          <div className="p-3 bg-stone-50 rounded-lg">
-            <div className="text-[10px] text-stone-400 font-semibold uppercase">Species Observed</div>
-            <div className="text-base font-bold text-stone-900 mt-0.5">{zoneData.speciesObserved}</div>
-            <div className="text-[10px] text-emerald-600 font-medium">↑ 2 new species</div>
-          </div>
-
-          <div className="p-3 bg-stone-50 rounded-lg">
-            <div className="text-[10px] text-stone-400 font-semibold uppercase">Rare Species Records</div>
-            <div className="text-base font-bold text-amber-600 mt-0.5">{zoneData.rareSpeciesCount}</div>
-            <div className="text-[10px] text-stone-400">Sloth Bear record</div>
-          </div>
-
-          <div className="p-3 bg-stone-50 rounded-lg">
-            <div className="text-[10px] text-stone-400 font-semibold uppercase">Dominant Species</div>
-            <div className="text-sm font-bold text-stone-900 mt-0.5 truncate">{zoneData.mostCommonSpecies}</div>
-            <div className="text-[10px] text-stone-500 font-medium">{zoneData.mostCommonPercentage}% frequency</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Middle Row: Species Distribution Table + Activity Heatmap + Camera Performance */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Species in Zone A (4 cols) */}
-        <div className="lg:col-span-4 bg-white rounded-xl border border-stone-200/80 p-5 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-stone-900">Species in {selectedZoneId}</h3>
-            <span className="text-[11px] text-stone-400">Total {zoneSpecies.length} Taxa</span>
-          </div>
-
-          <div className="space-y-3 flex-1 overflow-y-auto max-h-72 pr-1">
-            {zoneSpecies.map((s, idx) => (
-              <div key={s.name} className="space-y-1">
-                <div className="flex justify-between text-xs text-stone-700">
-                  <span className="font-medium truncate">{idx + 1}. {s.name}</span>
-                  <span className="font-semibold text-stone-800 ml-2">{s.detections} ({s.percentage}%)</span>
-                </div>
-                <div className="w-full bg-stone-100 rounded-full h-1.5 overflow-hidden">
-                  <div
-                    className="bg-emerald-600 h-1.5 rounded-full"
-                    style={{ width: `${Math.min(100, s.percentage * 2)}%` }}
-                  ></div>
-                </div>
+      {selectedZone ? (
+        <>
+          <section className="grid gap-5 xl:grid-cols-2">
+            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+              <div className="mb-3">
+                <h2 className="text-base font-semibold text-stone-900">{selectedZone.id} · {selectedZone.name}</h2>
+                <p className="mt-1 text-sm text-stone-500">{selectedZone.habitat_description || 'No habitat notes have been added.'}</p>
               </div>
-            ))}
-          </div>
+              <div className="mb-4 grid grid-cols-3 gap-2">
+                <div className="rounded-lg bg-stone-50 p-3"><span className="block text-xs text-stone-500">Online</span><strong className="mt-1 block text-lg text-emerald-700">{selectedZone.online_cameras}</strong></div>
+                <div className="rounded-lg bg-stone-50 p-3"><span className="block text-xs text-stone-500">Offline</span><strong className="mt-1 block text-lg text-rose-700">{selectedZone.offline_cameras}</strong></div>
+                <div className="rounded-lg bg-stone-50 p-3"><span className="block text-xs text-stone-500">Uptime</span><strong className="mt-1 block text-lg text-stone-900">{selectedZone.uptime_percentage}%</strong></div>
+              </div>
+              <div className="h-56">
+                {speciesCounts.length ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={speciesCounts.slice(0, 8)} layout="vertical" margin={{ left: 8, right: 12 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#edf1ed" horizontal={false} />
+                      <XAxis type="number" allowDecimals={false} tick={{ fontSize: 10, fill: '#78716c' }} />
+                      <YAxis type="category" dataKey="name" width={145} tick={{ fontSize: 9, fill: '#57534e' }} />
+                      <Tooltip />
+                      <Bar dataKey="count" name="Recent records" fill="#047857" radius={[0, 5, 5, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : <div className="flex h-full items-center justify-center rounded-xl bg-stone-50 text-sm text-stone-500">No recent detection records for this zone.</div>}
+              </div>
+              <p className="mt-2 text-[11px] text-stone-400">Model-label counts from recent records; these are not confirmed species.</p>
+            </div>
 
-          <div className="pt-3 border-t border-stone-100 text-[11px] text-stone-400">
-            Herbivore dominance reflects habitat canopy and water proximity.
-          </div>
-        </div>
+            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+              <div className="mb-3">
+                <h2 className="text-base font-semibold text-stone-900">Daily activity</h2>
+                <p className="mt-1 text-sm text-stone-500">Saved detection counts in {selectedZone.id}.</p>
+              </div>
+              <div className="h-72">
+                {zoneTimeline.length ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={zoneTimeline} margin={{ left: -18, right: 8, bottom: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#edf1ed" vertical={false} />
+                      <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#78716c' }} minTickGap={20} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#78716c' }} />
+                      <Tooltip />
+                      <Bar dataKey="detections" fill="#0f766e" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : <div className="flex h-full items-center justify-center rounded-xl bg-stone-50 text-sm text-stone-500">No daily activity data yet.</div>}
+              </div>
+            </div>
+          </section>
 
-        {/* Activity Heatmap (5 cols) */}
-        <div className="lg:col-span-5 bg-white rounded-xl border border-stone-200/80 p-5 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="text-sm font-semibold text-stone-900">Activity Heatmap ({selectedZoneId})</h3>
-            <span className="text-[11px] text-stone-400">Mon – Sun</span>
-          </div>
-
-          <div className="overflow-x-auto my-auto">
-            <table className="w-full text-[11px] border-separate border-spacing-1">
-              <thead>
-                <tr>
-                  <th className="text-left font-medium text-stone-400 w-24">Species</th>
-                  {days.map((d) => (
-                    <th key={d} className="font-semibold text-stone-500 text-center">{d}</th>
+          <section className="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(280px,0.7fr)]">
+            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+              <div className="mb-4">
+                <h2 className="text-base font-semibold text-stone-900">Recent detections</h2>
+                <p className="mt-1 text-sm text-stone-500">Latest saved image evidence for this zone.</p>
+              </div>
+              {cameraImages.length ? (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {cameraImages.map((detection) => (
+                    <article key={detection.id} className="overflow-hidden rounded-xl border border-stone-200">
+                      <img src={detection.image_url} alt={detection.species_name} className="aspect-[4/3] w-full object-cover" />
+                      <div className="p-2">
+                        <div className="truncate text-xs font-semibold text-stone-800">{detection.species_name}</div>
+                        <div className="mt-1 flex justify-between text-[10px] text-stone-500"><span>{detection.camera_id}</span><span>{Math.round(detection.confidence * 100)}%</span></div>
+                      </div>
+                    </article>
                   ))}
-                </tr>
-              </thead>
-              <tbody>
-                {heatmapSpecies.map((sp) => (
-                  <tr key={sp}>
-                    <td className="text-stone-700 font-medium truncate pr-1">{sp}</td>
-                    {days.map((d, dIdx) => (
-                      <td
-                        key={d}
-                        className={`h-5 w-6 rounded-xs text-center ${getIntensityClass(sp, dIdx)}`}
-                        title={`${sp} on ${d}`}
-                      ></td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Heatmap Legend */}
-          <div className="flex items-center justify-between pt-2 border-t border-stone-100 text-[10px] text-stone-500">
-            <span>Low Activity</span>
-            <div className="flex gap-1 items-center">
-              <span className="w-3 h-3 rounded-xs bg-emerald-50 border border-stone-200"></span>
-              <span className="w-3 h-3 rounded-xs bg-emerald-200"></span>
-              <span className="w-3 h-3 rounded-xs bg-emerald-400"></span>
-              <span className="w-3 h-3 rounded-xs bg-emerald-600"></span>
-              <span className="w-3 h-3 rounded-xs bg-emerald-800"></span>
-            </div>
-            <span>High Activity</span>
-          </div>
-        </div>
-
-        {/* Camera Performance & Issues in this Zone (3 cols) */}
-        <div className="lg:col-span-3 bg-white rounded-xl border border-stone-200/80 p-5 shadow-xs flex flex-col justify-between">
-          <div>
-            <h3 className="text-sm font-semibold text-stone-900 mb-2">Camera Health</h3>
-            <div className="p-3 bg-stone-50 rounded-lg text-center mb-3">
-              <div className="text-2xl font-black text-emerald-700">{zoneData.uptimePercentage}%</div>
-              <div className="text-[10px] text-stone-500 uppercase tracking-wider font-semibold">Average Uptime</div>
-            </div>
-
-            <div className="text-xs font-semibold text-stone-800 mb-2">Recent Sensor Issues</div>
-            <div className="space-y-2">
-              {zoneData.recentIssues.map((issue) => (
-                <div key={issue.cameraId} className="p-2 border border-rose-100 bg-rose-50/50 rounded text-xs">
-                  <div className="flex justify-between font-semibold text-rose-800 text-[11px]">
-                    <span>{issue.cameraId}</span>
-                    <span className="text-stone-400 text-[10px]">{issue.date}</span>
-                  </div>
-                  <p className="text-[11px] text-stone-600 mt-0.5">{issue.issue}</p>
                 </div>
-              ))}
+              ) : <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50 p-8 text-center text-sm text-stone-500">No image evidence available for this zone yet.</div>}
             </div>
-          </div>
 
-          <div className="pt-3 border-t border-stone-100 text-[10px] text-stone-400">
-            Automated maintenance ticket created for field team.
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Row: Rare & Notable Sightings Table + Key Takeaways */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Rare Sightings Table (8 cols) */}
-        <div className="lg:col-span-8 bg-white rounded-xl border border-stone-200/80 p-5 shadow-xs">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-stone-900">Rare & Notable Sightings ({selectedZoneId})</h3>
-            <span className="text-xs text-stone-400">Human Verification Required</span>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-stone-50 border-b border-stone-200 text-stone-500 font-semibold uppercase text-[10px]">
-                  <th className="py-2.5 px-3">Date & Time</th>
-                  <th className="py-2.5 px-3">Species</th>
-                  <th className="py-2.5 px-3">Camera ID</th>
-                  <th className="py-2.5 px-3">Confidence</th>
-                  <th className="py-2.5 px-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                <tr className="hover:bg-stone-50">
-                  <td className="py-2.5 px-3 text-stone-600">Oct 5, 2026 09:18 PM</td>
-                  <td className="py-2.5 px-3 font-semibold text-stone-900">Sloth Bear</td>
-                  <td className="py-2.5 px-3 font-mono text-stone-700">CAM-009</td>
-                  <td className="py-2.5 px-3 font-bold text-emerald-700">0.92</td>
-                  <td className="py-2.5 px-3"><Badge variant="danger" size="sm">Rare</Badge></td>
-                </tr>
-                <tr className="hover:bg-stone-50">
-                  <td className="py-2.5 px-3 text-stone-600">Oct 4, 2026 06:47 AM</td>
-                  <td className="py-2.5 px-3 font-semibold text-stone-900">Leopard</td>
-                  <td className="py-2.5 px-3 font-mono text-stone-700">CAM-017</td>
-                  <td className="py-2.5 px-3 font-bold text-emerald-700">0.89</td>
-                  <td className="py-2.5 px-3"><Badge variant="warning" size="sm">Rare</Badge></td>
-                </tr>
-                <tr className="hover:bg-stone-50">
-                  <td className="py-2.5 px-3 text-stone-600">Oct 2, 2026 08:12 PM</td>
-                  <td className="py-2.5 px-3 font-semibold text-stone-900">Sambar Deer</td>
-                  <td className="py-2.5 px-3 font-mono text-stone-700">CAM-021</td>
-                  <td className="py-2.5 px-3 font-bold text-emerald-700">0.86</td>
-                  <td className="py-2.5 px-3"><Badge variant="info" size="sm">Unusual</Badge></td>
-                </tr>
-                <tr className="hover:bg-stone-50">
-                  <td className="py-2.5 px-3 text-stone-600">Oct 1, 2026 10:33 PM</td>
-                  <td className="py-2.5 px-3 font-semibold text-stone-900">Indian Civet</td>
-                  <td className="py-2.5 px-3 font-mono text-stone-700">CAM-023</td>
-                  <td className="py-2.5 px-3 font-bold text-emerald-700">0.84</td>
-                  <td className="py-2.5 px-3"><Badge variant="rare" size="sm">New Species</Badge></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Key Takeaways (4 cols) */}
-        <div className="lg:col-span-4 bg-white rounded-xl border border-stone-200/80 p-5 shadow-xs flex flex-col justify-between">
-          <div>
-            <h3 className="text-sm font-semibold text-stone-900 mb-3">Key Ecological Takeaways</h3>
-            <ul className="space-y-2.5 text-xs text-stone-600">
-              <li className="flex items-start gap-2">
-                <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold flex items-center justify-center shrink-0">1</span>
-                <span>Peak mammal traffic occurs between 05:00 AM – 08:00 AM along stream crossings.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold flex items-center justify-center shrink-0">2</span>
-                <span>Chital represents 38% of total recorded events in {selectedZoneId}.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold flex items-center justify-center shrink-0">3</span>
-                <span>1 rare species detection logged (Sloth Bear), awaiting ranger verification.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold flex items-center justify-center shrink-0">4</span>
-                <span>Overall sector activity increased by 14% compared to the prior baseline window.</span>
-              </li>
-            </ul>
-          </div>
-
-          <div className="pt-3 border-t border-stone-100 text-[11px] text-stone-400">
-            Validated by Wildlife Conservation Framework
-          </div>
-        </div>
-      </div>
+            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+              <div className="mb-4 flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-semibold text-stone-900">Open field incidents</h2>
+                  <p className="mt-1 text-sm text-stone-500">{zoneAlerts.length} require follow-up</p>
+                </div>
+                <WifiOff className="h-5 w-5 text-amber-600" />
+              </div>
+              <div className="space-y-3">
+                {zoneAlerts.slice(0, 6).map((alert) => (
+                  <article key={alert.id} className="rounded-xl border border-stone-100 bg-stone-50 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-stone-800">{alert.title}</h3>
+                      <Badge variant={alert.severity === 'high' ? 'danger' : 'warning'} size="sm">{alert.severity}</Badge>
+                    </div>
+                    <p className="mt-1 text-xs leading-5 text-stone-600">{alert.description}</p>
+                    {alert.assignee && <p className="mt-2 text-xs text-emerald-800">Assigned to {alert.assignee}</p>}
+                  </article>
+                ))}
+                {!zoneAlerts.length && <p className="rounded-lg bg-emerald-50 p-4 text-sm text-emerald-800">No open alerts for this zone.</p>}
+              </div>
+            </div>
+          </section>
+        </>
+      ) : !loading && <div className="rounded-xl border border-dashed border-stone-300 bg-white p-10 text-center text-sm text-stone-500">No zones are configured yet.</div>}
     </div>
   );
 };

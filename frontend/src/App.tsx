@@ -2,7 +2,6 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AppLayout } from './components/layout/AppLayout';
 import { DashboardPage } from './pages/DashboardPage';
-import { LiveMonitoringPage } from './pages/LiveMonitoringPage';
 import { DetectionsPage } from './pages/DetectionsPage';
 import { SpeciesInsightsPage } from './pages/SpeciesInsightsPage';
 import { CameraNetworkPage } from './pages/CameraNetworkPage';
@@ -18,7 +17,6 @@ export function App() {
       <Routes>
         <Route element={<AppLayout />}>
           <Route path="/" element={<DashboardPage />} />
-          <Route path="/live" element={<LiveMonitoringPage />} />
           <Route path="/detections" element={<DetectionsPage />} />
           <Route path="/species" element={<SpeciesInsightsPage />} />
           <Route path="/cameras" element={<CameraNetworkPage />} />

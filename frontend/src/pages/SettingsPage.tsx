@@ -1,153 +1,107 @@
-import React, { useState } from 'react';
-import {
-  Settings,
-  Sliders,
-  Shield,
-  Cpu,
-  MapPin,
-  Save,
-  CheckCircle,
-  Database,
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle, Cpu, Save } from 'lucide-react';
 import { PageHeader } from '../components/common/PageHeader';
-import { Badge } from '../components/common/Badge';
+import { fetchVideoSettings, updateVideoSettings } from '../services/api';
 
 export const SettingsPage: React.FC = () => {
-  const [minConfidence, setMinConfidence] = useState(0.70);
-  const [autoVerifyThreshold, setAutoVerifyThreshold] = useState(0.90);
-  const [duplicateWindowMinutes, setDuplicateWindowMinutes] = useState(15);
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [confidenceFloor, setConfidenceFloor] = useState(0.7);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
 
-  const handleSave = () => {
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2500);
+  useEffect(() => {
+    fetchVideoSettings()
+      .then(({ confidence_floor }) => setConfidenceFloor(confidence_floor))
+      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : 'Could not load inference settings.'))
+      .finally(() => setIsLoading(false));
+  }, []);
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    setError('');
+    setSaved(false);
+    try {
+      const result = await updateVideoSettings(confidenceFloor);
+      setConfidenceFloor(result.confidence_floor);
+      setSaved(true);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not save inference settings.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="System Settings"
-        subtitle="AI inference thresholds, cross-camera heuristics, zone definitions, and sensor configurations"
+        subtitle="Configure the confidence floor used by future video processing runs"
         tagline="Wildlife Model Calibration"
       />
 
-      {savedSuccess && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs flex items-center gap-2">
-          <CheckCircle className="w-4 h-4 text-emerald-600" />
-          <span>Configuration saved successfully and synced with edge inference workers!</span>
+      {error && (
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          {error}
+        </div>
+      )}
+      {saved && (
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          <CheckCircle className="h-4 w-4 shrink-0" />
+          Inference confidence floor saved.
         </div>
       )}
 
-      {/* Model & Inference Confidence Thresholds */}
-      <div className="bg-white rounded-xl border border-stone-200/80 shadow-xs p-6 space-y-5">
-        <div className="flex items-center gap-2 pb-3 border-b border-stone-100">
-          <Cpu className="w-5 h-5 text-emerald-700" />
+      <section className="space-y-5 rounded-xl border border-stone-200/80 bg-white p-6 shadow-xs">
+        <div className="flex items-center gap-2 border-b border-stone-100 pb-3">
+          <Cpu className="h-5 w-5 text-emerald-700" />
           <div>
-            <h3 className="text-sm font-bold text-stone-900">AI Model & Detection Confidence</h3>
-            <p className="text-xs text-stone-400">Control Ultralytics YOLO sensitivity and auto-approval limits</p>
+            <h2 className="text-sm font-bold text-stone-900">Detection Confidence</h2>
+            <p className="text-xs text-stone-500">Saved to the active model configuration</p>
           </div>
         </div>
 
-        <div className="space-y-4">
-          <div>
-            <div className="flex justify-between text-xs font-semibold text-stone-800 mb-1">
-              <span>Minimum Detection Confidence Threshold (Floor)</span>
-              <span className="font-mono text-emerald-700">{(minConfidence * 100).toFixed(0)}%</span>
-            </div>
-            <input
-              type="range"
-              min="0.5"
-              max="0.85"
-              step="0.05"
-              value={minConfidence}
-              onChange={(e) => setMinConfidence(parseFloat(e.target.value))}
-              className="w-full accent-emerald-600 cursor-pointer"
-            />
-            <p className="text-[11px] text-stone-400 mt-1">
-              Detections scored below this value are suppressed as noise/vegetation movement.
-            </p>
+        <div>
+          <div className="mb-1 flex justify-between text-xs font-semibold text-stone-800">
+            <label htmlFor="confidence-floor">Minimum confidence</label>
+            <span className="font-mono text-emerald-700">{(confidenceFloor * 100).toFixed(0)}%</span>
           </div>
-
-          <div>
-            <div className="flex justify-between text-xs font-semibold text-stone-800 mb-1">
-              <span>Automatic Human Verification Threshold</span>
-              <span className="font-mono text-emerald-700">{(autoVerifyThreshold * 100).toFixed(0)}%</span>
-            </div>
-            <input
-              type="range"
-              min="0.8"
-              max="0.98"
-              step="0.02"
-              value={autoVerifyThreshold}
-              onChange={(e) => setAutoVerifyThreshold(parseFloat(e.target.value))}
-              className="w-full accent-emerald-600 cursor-pointer"
-            />
-            <p className="text-[11px] text-stone-400 mt-1">
-              Detections meeting or exceeding this confidence are auto-approved for ecological indices.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Cross-Camera Duplicate Association Heuristics */}
-      <div className="bg-white rounded-xl border border-stone-200/80 shadow-xs p-6 space-y-5">
-        <div className="flex items-center gap-2 pb-3 border-b border-stone-100">
-          <Sliders className="w-5 h-5 text-emerald-700" />
-          <div>
-            <h3 className="text-sm font-bold text-stone-900">Cross-Camera Sightings Association</h3>
-            <p className="text-xs text-stone-400">
-              Heuristic constraints for associating likely identical animal sightings without false merges
-            </p>
-          </div>
+          <input
+            id="confidence-floor"
+            type="range"
+            min="0.1"
+            max="0.95"
+            step="0.05"
+            value={confidenceFloor}
+            onChange={(event) => {
+              setConfidenceFloor(Number(event.target.value));
+              setSaved(false);
+            }}
+            disabled={isLoading || isSaving}
+            className="w-full cursor-pointer accent-emerald-600 disabled:cursor-not-allowed"
+          />
+          <p className="mt-2 text-xs text-stone-500">
+            Detections below this confidence are filtered from future video scans. Changing this does not relabel or rescan existing records.
+          </p>
         </div>
 
-        <div className="space-y-4">
-          <div>
-            <div className="flex justify-between text-xs font-semibold text-stone-800 mb-1">
-              <span>Sighting Co-occurrence Time Window</span>
-              <span className="font-mono text-emerald-700">{duplicateWindowMinutes} minutes</span>
-            </div>
-            <input
-              type="range"
-              min="5"
-              max="60"
-              step="5"
-              value={duplicateWindowMinutes}
-              onChange={(e) => setDuplicateWindowMinutes(parseInt(e.target.value))}
-              className="w-full accent-emerald-600 cursor-pointer"
-            />
-            <p className="text-[11px] text-stone-400 mt-1">
-              Sightings of the same species within adjacent sensors inside this time frame are linked under one estimated unique individual track.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-            <div className="p-3 bg-stone-50 rounded-lg border border-stone-200 text-xs">
-              <span className="font-semibold text-stone-800 block mb-1">Spatial Constraint</span>
-              <p className="text-stone-500 text-[11px]">
-                Restricted to same-zone or adjacent boundary sensors within 1.2 km radius.
-              </p>
-            </div>
-
-            <div className="p-3 bg-stone-50 rounded-lg border border-stone-200 text-xs">
-              <span className="font-semibold text-stone-800 block mb-1">Uncertainty Preservation</span>
-              <p className="text-stone-500 text-[11px]">
-                Ambiguous tracks retain separate underlying model frames for human verification.
-              </p>
-            </div>
-          </div>
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          The current COCO model cannot identify every wildlife species (including hippopotamuses). Detections remain unverified until reviewed by an operator.
         </div>
-      </div>
 
-      {/* Save Button */}
-      <div className="flex justify-end">
-        <button
-          onClick={handleSave}
-          className="px-5 py-2.5 bg-emerald-800 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs flex items-center gap-2 shadow-xs transition"
-        >
-          <Save className="w-4 h-4" /> Save Configuration Parameters
-        </button>
-      </div>
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={isLoading || isSaving}
+            className="flex items-center gap-2 rounded-lg bg-emerald-800 px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <Save className="h-4 w-4" />
+            {isSaving ? 'Saving...' : 'Save Configuration'}
+          </button>
+        </div>
+      </section>
     </div>
   );
 };

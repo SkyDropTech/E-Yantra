@@ -5,10 +5,54 @@ from app.models import (
     Zone,
     Camera,
     Species,
-    Detection,
-    Alert,
     ModelVersion,
 )
+
+
+ZONE_CAMERA_CENTERS = {
+    "Zone A": (21.76, 79.18),
+    "Zone B": (21.75, 79.31),
+    "Zone C": (21.62, 79.17),
+    "Zone D": (21.62, 79.31),
+}
+ZONE_CAMERA_STARTS = {"Zone A": 1, "Zone B": 25, "Zone C": 53, "Zone D": 79}
+ZONE_CAMERA_NAMES = {
+    "Zone A": "North Ridge",
+    "Zone B": "Waterhole",
+    "Zone C": "Trail",
+    "Zone D": "Valley",
+}
+
+
+def _camera_coordinates(zone_id: str, camera_number: int) -> tuple[float, float]:
+    center_lat, center_lng = ZONE_CAMERA_CENTERS[zone_id]
+    zone_index = camera_number - ZONE_CAMERA_STARTS[zone_id]
+    angle = zone_index * 2.399963229728653
+    radius = 0.0035 + (zone_index % 6) * 0.0011
+    latitude = center_lat + math.sin(angle) * radius
+    longitude = center_lng + math.cos(angle) * radius
+    return round(latitude, 5), round(longitude, 5)
+
+
+def migrate_seeded_camera_locations(db: Session) -> None:
+    """Move legacy generated camera markers from Pune to the Pench demo region."""
+    for camera in db.query(Camera).all():
+        if not camera.location_name or " Sector " not in camera.location_name:
+            continue
+        if not (18.49 <= camera.latitude <= 18.55 and 73.83 <= camera.longitude <= 73.88):
+            continue
+        try:
+            camera_number = int(camera.id.rsplit("-", 1)[1])
+            coordinates = _camera_coordinates(camera.zone_id, camera_number)
+        except (IndexError, ValueError, KeyError):
+            continue
+
+        zone_name = ZONE_CAMERA_NAMES[camera.zone_id]
+        zone_index = camera_number - ZONE_CAMERA_STARTS[camera.zone_id] + 1
+        camera.latitude, camera.longitude = coordinates
+        camera.location_name = f"{camera.zone_id} · {zone_name} · Approximate site {zone_index}"
+    db.commit()
+
 
 def seed_database(db: Session):
     """Populate database with initial baseline data if tables are empty."""
@@ -49,15 +93,6 @@ def seed_database(db: Session):
 
     # 3. Seed 108 Cameras
     if db.query(Camera).count() == 0:
-        thumbnails = [
-            "https://images.unsplash.com/photo-1484406566174-9da000fda645?w=400&auto=format&fit=crop&q=70",
-            "https://images.unsplash.com/photo-1590424744299-1a3eb64f6dfc?w=400&auto=format&fit=crop&q=70",
-            "https://images.unsplash.com/photo-1456926631375-92c8ce872def?w=400&auto=format&fit=crop&q=70",
-            "https://images.unsplash.com/photo-1540573133985-87b6da6d54a9?w=400&auto=format&fit=crop&q=70",
-            "https://images.unsplash.com/photo-1517849845537-4d257902454a?w=400&auto=format&fit=crop&q=70",
-            "https://images.unsplash.com/photo-1575550959106-5a7defe28b56?w=400&auto=format&fit=crop&q=70",
-        ]
-
         offline_indices = [5, 18, 31, 44, 57, 63, 72, 81, 89, 95, 102, 107]
         maint_indices = [12, 38, 66, 99]
 
@@ -67,24 +102,16 @@ def seed_database(db: Session):
             # Zone distribution
             if i <= 24:
                 zone_id = "Zone A"
-                lat = 18.5230 + (math.sin(i) * 0.008)
-                lng = 73.8567 + (math.cos(i) * 0.008)
-                loc_name = f"Zone A - North Ridge Sector {(i % 6) + 1}"
             elif i <= 52:
                 zone_id = "Zone B"
-                lat = 18.5280 + (math.sin(i) * 0.009)
-                lng = 73.8640 + (math.cos(i) * 0.009)
-                loc_name = f"Zone B - Waterhole Sector {(i % 6) + 1}"
             elif i <= 78:
                 zone_id = "Zone C"
-                lat = 18.5170 + (math.sin(i) * 0.007)
-                lng = 73.8490 + (math.cos(i) * 0.007)
-                loc_name = f"Zone C - Trail Sector {(i % 6) + 1}"
             else:
                 zone_id = "Zone D"
-                lat = 18.5110 + (math.sin(i) * 0.010)
-                lng = 73.8700 + (math.cos(i) * 0.010)
-                loc_name = f"Zone D - Valley Sector {(i % 6) + 1}"
+            lat, lng = _camera_coordinates(zone_id, i)
+            zone_name = ZONE_CAMERA_NAMES[zone_id]
+            zone_index = i - ZONE_CAMERA_STARTS[zone_id] + 1
+            loc_name = f"{zone_id} · {zone_name} · Approximate site {zone_index}"
 
             # Status
             if i in offline_indices:
@@ -117,66 +144,13 @@ def seed_database(db: Session):
                 latitude=round(lat, 4),
                 longitude=round(lng, 4),
                 location_name=loc_name,
-                thumbnail_url=thumbnails[i % len(thumbnails)],
+                thumbnail_url=None,
                 last_capture_time=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=(i * 3) % 180)
             )
             db.add(camera)
         db.commit()
 
-    # 4. Seed Baseline Detections
-    if db.query(Detection).count() == 0:
-        sample_dets = [
-            ("det-001", "https://images.unsplash.com/photo-1484406566174-9da000fda645?w=600&auto=format&fit=crop&q=80", "sp-01", "CAM-017", "Zone A", 0.94, 1, "Walking", 0.22, 0.24, 0.52, 0.65, True, False),
-            ("det-002", "https://images.unsplash.com/photo-1590424744299-1a3eb64f6dfc?w=600&auto=format&fit=crop&q=80", "sp-02", "CAM-043", "Zone B", 0.88, 1, "Foraging", 0.15, 0.32, 0.68, 0.55, True, False),
-            ("det-003", "https://images.unsplash.com/photo-1456926631375-92c8ce872def?w=600&auto=format&fit=crop&q=80", "sp-05", "CAM-068", "Zone C", 0.93, 1, "Walking", 0.18, 0.28, 0.65, 0.60, True, True),
-            ("det-004", "https://images.unsplash.com/photo-1540573133985-87b6da6d54a9?w=600&auto=format&fit=crop&q=80", "sp-03", "CAM-029", "Zone D", 0.87, 2, "Sitting", 0.30, 0.25, 0.40, 0.60, False, False),
-            ("det-005", "https://images.unsplash.com/photo-1517849845537-4d257902454a?w=600&auto=format&fit=crop&q=80", "sp-04", "CAM-011", "Zone A", 0.89, 1, "Standing", 0.25, 0.20, 0.50, 0.70, True, False),
-            ("det-006", "https://images.unsplash.com/photo-1575550959106-5a7defe28b56?w=600&auto=format&fit=crop&q=80", "sp-01", "CAM-085", "Zone D", 0.90, 1, "Foraging", 0.20, 0.25, 0.55, 0.65, True, False),
-        ]
-
-        for d_id, img, sp_id, cam_id, z_id, conf, cnt, behav, bx, by, bw, bh, ver, rare in sample_dets:
-            det = Detection(
-                id=d_id,
-                image_url=img,
-                species_id=sp_id,
-                camera_id=cam_id,
-                zone_id=z_id,
-                confidence=conf,
-                count=cnt,
-                behaviour=behav,
-                bbox_x=bx,
-                bbox_y=by,
-                bbox_w=bw,
-                bbox_h=bh,
-                is_verified=ver,
-                is_rare=rare,
-                timestamp=datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=int(d_id[-1]))
-            )
-            db.add(det)
-        db.commit()
-
-    # 5. Seed Alerts
-    if db.query(Alert).count() == 0:
-        sample_alerts = [
-            ("alt-01", "Leopard activity increased", "wildlife", "high", "Zone A", "CAM-017", "Zone A - 65% higher nocturnal frequency than 30-day baseline.", "CAM-017, CAM-022 detections match corridor path"),
-            ("alt-02", "Camera offline: CAM-005", "camera_outage", "medium", "Zone C", "CAM-005", "CAM-005 failed 3 consecutive ping keep-alives. Battery was 12%.", "Heartbeat lost Oct 7 14:10"),
-            ("alt-03", "Sloth Bear sighted awaiting review", "rare_species", "high", "Zone A", "CAM-009", "Rare species detection: Sloth Bear with 0.92 confidence. Flagged for officer review.", "Bounding box model verification pending"),
-        ]
-        for a_id, title, atype, sev, z_id, c_id, desc, evid in sample_alerts:
-            db.add(Alert(
-                id=a_id,
-                title=title,
-                alert_type=atype,
-                severity=sev,
-                zone_id=z_id,
-                camera_id=c_id,
-                description=desc,
-                evidence=evid,
-                status="pending"
-            ))
-        db.commit()
-
-    # 6. Seed Model Version
+    # 4. Seed Model Version
     if db.query(ModelVersion).count() == 0:
         db.add(ModelVersion(
             id="mv-01",

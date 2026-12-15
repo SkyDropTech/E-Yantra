@@ -159,6 +159,7 @@ ENV/
 backend/venv/
 *.sqlite3
 *.db
+videos/*.mp4
 env.bak/
 venv.bak/
 

@@ -4,7 +4,7 @@ from typing import List, Optional
 import datetime
 from app.core.database import get_db
 from app.models import Alert
-from app.schemas import AlertResponse, AlertStatusUpdate
+from app.schemas import AlertAssignmentUpdate, AlertResponse, AlertStatusUpdate
 
 router = APIRouter()
 
@@ -39,6 +39,27 @@ def update_alert_status(
         alert.resolved_at = datetime.datetime.now(datetime.timezone.utc)
     else:
         alert.resolved_at = None
+
+    db.commit()
+    db.refresh(alert)
+    return alert
+
+@router.patch("/{alert_id}/assignment", response_model=AlertResponse)
+def update_alert_assignment(
+    alert_id: str,
+    payload: AlertAssignmentUpdate,
+    db: Session = Depends(get_db),
+):
+    alert = db.query(Alert).filter(Alert.id == alert_id).first()
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    if not payload.model_fields_set:
+        raise HTTPException(status_code=400, detail="Provide an assignee or operator task")
+
+    if "assignee" in payload.model_fields_set:
+        alert.assignee = (payload.assignee or "").strip() or None
+    if "operator_task" in payload.model_fields_set:
+        alert.operator_task = (payload.operator_task or "").strip() or None
 
     db.commit()
     db.refresh(alert)

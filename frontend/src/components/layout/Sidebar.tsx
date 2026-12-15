@@ -2,7 +2,6 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
-  Video,
   Scan,
   BarChart3,
   Camera,
@@ -19,10 +18,9 @@ interface SidebarProps {
   alertsCount?: number;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ alertsCount = 3 }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ alertsCount = 0 }) => {
   const navItems = [
     { name: 'Dashboard', path: '/', icon: LayoutDashboard },
-    { name: 'Live Monitoring', path: '/live', icon: Video },
     { name: 'Detections', path: '/detections', icon: Scan },
     { name: 'Species Insights', path: '/species', icon: BarChart3 },
     { name: 'Camera Network', path: '/cameras', icon: Camera },

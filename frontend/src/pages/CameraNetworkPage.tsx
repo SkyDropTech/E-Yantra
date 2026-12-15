@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Camera as CameraIcon,
   Search,
@@ -21,19 +21,72 @@ import {
 import { PageHeader } from '../components/common/PageHeader';
 import { StatCard } from '../components/common/StatCard';
 import { Badge } from '../components/common/Badge';
-import { CAMERAS_108 } from '../data/mockData';
 import type { Camera } from '../types';
 import { WildWatchMap } from '../components/map/WildWatchMap';
-import { FOREST_ZONES_GEOJSON } from '../data/forestZonesGeoJSON';
+import { fetchAlerts, fetchCameras, fetchDetections } from '../services/api';
 
 export const CameraNetworkPage: React.FC = () => {
+  const [cameras, setCameras] = useState<Camera[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [zoneFilter, setZoneFilter] = useState('all');
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
   const [viewLayout, setViewLayout] = useState<'both' | 'map' | 'table'>('both');
 
-  const filtered = CAMERAS_108.filter((c) => {
+  useEffect(() => {
+    Promise.all([fetchCameras(), fetchAlerts(), fetchDetections()])
+      .then(([cameraRows, alertRows, detectionRows]) => {
+        const alertsByCamera = new Map<string, any>();
+        alertRows.filter((alert: any) => alert.status !== 'resolved' && alert.camera_id).forEach((alert: any) => {
+          if (!alertsByCamera.has(alert.camera_id)) alertsByCamera.set(alert.camera_id, alert);
+        });
+        const detectionByCamera = new Map<string, any>();
+        detectionRows.forEach((detection: any) => {
+          if (!detectionByCamera.has(detection.camera_id)) detectionByCamera.set(detection.camera_id, detection);
+        });
+        setCameras(cameraRows.map((row: any) => {
+          const alert = alertsByCamera.get(row.id);
+          const detection = detectionByCamera.get(row.id);
+          return {
+            id: row.id,
+            name: row.name,
+            zone: row.zone_id,
+            zoneName: row.zone_name || row.zone_id,
+            status: row.status,
+            hasAlert: Boolean(alert),
+            alertDetails: alert ? {
+              title: alert.title,
+              severity: alert.severity,
+              timestamp: new Date(alert.created_at).toLocaleString(),
+            } : undefined,
+            lastCaptureTime: new Date(row.last_capture_time).toLocaleString(),
+            lastDetection: detection ? {
+              species: detection.species_name,
+              timestamp: new Date(detection.timestamp).toLocaleString(),
+              confidence: detection.confidence,
+            } : undefined,
+            location: {
+              lat: row.latitude,
+              lng: row.longitude,
+              name: row.location_name || row.zone_id,
+            },
+            model: row.model,
+            batteryPercentage: row.battery_percentage,
+            storageUsedGb: row.storage_used_gb,
+            storageTotalGb: row.storage_total_gb,
+            signalStrength: row.signal_strength,
+            uptimePercentage: row.uptime_percentage,
+            thumbnailUrl: detection?.image_url || row.thumbnail_url || '',
+          } as Camera;
+        }));
+      })
+      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : 'Could not load camera data.'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const filtered = cameras.filter((c) => {
     const matchesSearch =
       c.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
       c.location.name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -46,13 +99,27 @@ export const CameraNetworkPage: React.FC = () => {
     return matchesSearch && matchesStatus && matchesZone;
   });
 
-  const alertCamerasCount = CAMERAS_108.filter((c) => c.hasAlert).length;
+  const alertCamerasCount = cameras.filter((c) => c.hasAlert).length;
+  const onlineCount = cameras.filter((camera) => camera.status === 'online').length;
+  const offlineCount = cameras.filter((camera) => camera.status === 'offline').length;
+  const maintenanceCount = cameras.filter((camera) => camera.status === 'maintenance').length;
+  const zones = useMemo(() => Array.from(new Map(cameras.map((camera) => [camera.zone, camera.zoneName])).entries()), [cameras]);
+  const zoneSummaries = useMemo(() => zones.map(([zoneId, zoneName]) => {
+    const zoneCameras = cameras.filter((camera) => camera.zone === zoneId);
+    return {
+      id: zoneId,
+      name: zoneName,
+      total: zoneCameras.length,
+      online: zoneCameras.filter((camera) => camera.status === 'online').length,
+      alerts: zoneCameras.filter((camera) => camera.hasAlert).length,
+    };
+  }), [cameras, zones]);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Camera Network"
-        subtitle="Manage 108 sensor traps, hardware telemetry, edge nodes, and maintenance schedules"
+        subtitle="Explore cameras by zone across the Pench National Park landscape near Nagpur, Maharashtra."
         actions={
           <div className="flex items-center gap-2">
             <button
@@ -74,38 +141,91 @@ export const CameraNetworkPage: React.FC = () => {
       {/* Fleet KPI Summary Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <StatCard
-          title="Total Hardware Inventory"
-          value="108"
-          subtitle="10 Amazon Monitored Sectors"
+          title="Camera inventory"
+          value={cameras.length}
+          subtitle={`${zones.length} configured zones`}
           icon={CameraIcon}
         />
         <StatCard
-          title="Online & Transmitting"
-          value="92"
-          subtitle="85% Operational rate"
-          trend={{ value: "Stable", isPositive: true }}
+          title="Online"
+          value={onlineCount}
+          subtitle={`${cameras.length ? Math.round((onlineCount / cameras.length) * 100) : 0}% of fleet`}
           icon={CheckCircle2}
           iconBgColor="bg-emerald-50"
           iconColor="text-emerald-700"
         />
         <StatCard
-          title="Active Alert Triggers"
+          title="Cameras with open alerts"
           value={String(alertCamerasCount)}
-          subtitle="Conservation & outage alerts"
-          trend={{ value: "High Priority", isPositive: false }}
+          subtitle="Needs operator attention"
           icon={AlertTriangle}
           iconBgColor="bg-orange-50"
           iconColor="text-orange-600"
         />
         <StatCard
-          title="Field Maintenance"
-          value="16"
-          subtitle="12 Offline • 4 Servicing"
+          title="Offline / maintenance"
+          value={offlineCount + maintenanceCount}
+          subtitle={`${offlineCount} offline · ${maintenanceCount} maintenance`}
           icon={Wrench}
           iconBgColor="bg-stone-100"
           iconColor="text-stone-700"
         />
       </div>
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-stone-900">Camera locations by zone</h2>
+            <p className="mt-1 text-xs text-stone-500">Choose a zone to filter both the map markers and inventory.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setZoneFilter('all')}
+            className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+              zoneFilter === 'all'
+                ? 'border-emerald-800 bg-emerald-800 text-white'
+                : 'border-stone-200 bg-white text-stone-700 hover:border-emerald-300'
+            }`}
+            aria-pressed={zoneFilter === 'all'}
+          >
+            All zones · {cameras.length}
+          </button>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {zoneSummaries.map((zone) => {
+            const selected = zoneFilter === zone.id;
+            return (
+              <button
+                key={zone.id}
+                type="button"
+                onClick={() => setZoneFilter(zone.id)}
+                aria-pressed={selected}
+                className={`rounded-xl border p-4 text-left transition ${
+                  selected
+                    ? 'border-emerald-700 bg-emerald-900 text-white shadow-sm'
+                    : 'border-stone-200 bg-white text-stone-800 hover:border-emerald-300 hover:shadow-sm'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span>
+                    <span className={`block text-[10px] font-semibold uppercase tracking-wider ${selected ? 'text-emerald-100' : 'text-stone-500'}`}>
+                      {zone.id}
+                    </span>
+                    <span className="mt-1 block text-sm font-bold">{zone.name}</span>
+                  </span>
+                  <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${selected ? 'bg-white/15 text-white' : 'bg-emerald-50 text-emerald-800'}`}>
+                    {zone.total} cameras
+                  </span>
+                </div>
+                <div className={`mt-4 flex items-center justify-between text-xs ${selected ? 'text-emerald-50' : 'text-stone-500'}`}>
+                  <span>{zone.online} online</span>
+                  <span>{zone.alerts} with alerts</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* View Layout Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-stone-200/80 shadow-xs">
@@ -178,10 +298,10 @@ export const CameraNetworkPage: React.FC = () => {
             <div>
               <h3 className="text-sm font-bold text-stone-900 flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-emerald-700" />
-                Amazon Rainforest Spatial Telemetry Map
+                Pench National Park · camera locations
               </h3>
-              <p className="text-xs text-stone-400">
-                Interactive Leaflet trap markers, real-time alert beacons, and 10 demonstration forest zones
+              <p className="max-w-3xl text-xs text-stone-500">
+                Satellite map centered near Nagpur. Camera markers are approximate demo positions grouped by configured zone, not field-verified GPS locations; surveyed zone boundaries are not available.
               </p>
             </div>
             <span className="text-[11px] font-semibold text-stone-500 bg-stone-100 px-2.5 py-1 rounded border border-stone-200">
@@ -222,10 +342,10 @@ export const CameraNetworkPage: React.FC = () => {
                 className="text-xs bg-stone-50 border border-stone-200 py-1.5 px-3 rounded-lg text-stone-700"
               >
                 <option value="all">All Statuses</option>
-                <option value="online">Online (92)</option>
+                <option value="online">Online ({onlineCount})</option>
                 <option value="alert">Alerts Active ({alertCamerasCount})</option>
-                <option value="offline">Offline (12)</option>
-                <option value="maintenance">Maintenance (4)</option>
+                <option value="offline">Offline ({offlineCount})</option>
+                <option value="maintenance">Maintenance ({maintenanceCount})</option>
                 <option value="low_battery">Battery &lt; 25%</option>
               </select>
 
@@ -234,19 +354,21 @@ export const CameraNetworkPage: React.FC = () => {
                 onChange={(e) => setZoneFilter(e.target.value)}
                 className="text-xs bg-stone-50 border border-stone-200 py-1.5 px-3 rounded-lg text-stone-700"
               >
-                <option value="all">All 10 Zones</option>
-                {FOREST_ZONES_GEOJSON.features.map((f) => (
-                  <option key={f.properties.id} value={f.properties.id}>
-                    {f.properties.id} ({f.properties.name.split(' - ')[1] || f.properties.name})
+                <option value="all">All zones</option>
+                {zones.map(([zoneId, zoneName]) => (
+                  <option key={zoneId} value={zoneId}>
+                    {zoneId} · {zoneName}
                   </option>
                 ))}
               </select>
             </div>
 
             <div className="text-xs text-stone-400">
-              Showing {filtered.length} of 108 units
+              {loading ? 'Loading cameras…' : `Showing ${filtered.length} of ${cameras.length} cameras`}
             </div>
           </div>
+
+          {error && <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</div>}
 
           {/* Inventory Table */}
           <div className="overflow-x-auto">
@@ -256,7 +378,7 @@ export const CameraNetworkPage: React.FC = () => {
                   <th className="py-2.5 px-3">Device ID</th>
                   <th className="py-2.5 px-3">Model</th>
                   <th className="py-2.5 px-3">Zone</th>
-                  <th className="py-2.5 px-3">Coordinates (WGS84)</th>
+                  <th className="py-2.5 px-3">Coordinates (approx.)</th>
                   <th className="py-2.5 px-3">Telemetry Status</th>
                   <th className="py-2.5 px-3">Battery</th>
                   <th className="py-2.5 px-3">Storage</th>

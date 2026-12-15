@@ -1,15 +1,15 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity,
-  Camera,
+  Camera as CameraIcon,
   Layers,
   Leaf,
   Sparkles,
   ArrowRight,
   HardDrive,
   BatteryCharging,
-  Video,
+  Scan,
   FileSpreadsheet,
   Download,
   Sliders,
@@ -32,53 +32,143 @@ import {
 import { PageHeader } from '../components/common/PageHeader';
 import { StatCard } from '../components/common/StatCard';
 import { Badge } from '../components/common/Badge';
-import {
-  RECENT_DETECTIONS,
-  SPECIES_DISTRIBUTION,
-  HOURLY_ACTIVITY_DATA,
-  ZONE_DETECTIONS_DATA,
-  PRIORITY_ALERTS,
-  TELEMETRY_DATA,
-  CAMERAS_108,
-} from '../data/mockData';
 import { WildWatchMap } from '../components/map/WildWatchMap';
+import {
+  fetchDashboardSummary,
+  fetchDailyActivity,
+  fetchDetections,
+  fetchCameras,
+  fetchAlerts,
+  getExportCsvUrl,
+} from '../services/api';
+import type { Camera, CameraStatus, ZoneId } from '../types';
+
+const PALETTE = ['#059669', '#0d9488', '#d97706', '#2563eb', '#7c3aed', '#db2777', '#65a30d', '#ea580c'];
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const [summary, setSummary] = useState<any>(null);
+  const [dailyActivity, setDailyActivity] = useState<any[]>([]);
+  const [recentDetections, setRecentDetections] = useState<any[]>([]);
+  const [cameras, setCameras] = useState<Camera[]>([]);
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    Promise.all([
+      fetchDashboardSummary(),
+      fetchDailyActivity(),
+      fetchDetections({ limit: 100 }),
+      fetchCameras(),
+      fetchAlerts('pending'),
+    ])
+      .then(([dashboard, dailyRows, detectionRows, cameraRows, alertRows]) => {
+        setSummary(dashboard);
+        setDailyActivity(dailyRows);
+        setRecentDetections(detectionRows.slice(0, 6));
+        setAlerts(alertRows.slice(0, 4));
+        const latestByCamera = new Map<string, any>();
+        detectionRows.forEach((detection: any) => {
+          if (!latestByCamera.has(detection.camera_id)) latestByCamera.set(detection.camera_id, detection);
+        });
+        const mapped: Camera[] = cameraRows.map((c: any) => {
+          const lastDetection = latestByCamera.get(c.id);
+          return ({
+          id: c.id,
+          name: c.name,
+          zone: c.zone_id as ZoneId,
+          zoneName: c.zone_name || c.zone_id,
+          status: c.status as CameraStatus,
+          model: c.model,
+          batteryPercentage: c.battery_percentage,
+          storageUsedGb: c.storage_used_gb,
+          storageTotalGb: c.storage_total_gb,
+          signalStrength: c.signal_strength,
+          uptimePercentage: c.uptime_percentage,
+          location: {
+            lat: c.latitude,
+            lng: c.longitude,
+            name: c.location_name || c.zone_id,
+          },
+          thumbnailUrl: lastDetection?.image_url || c.thumbnail_url || '',
+          lastCaptureTime: new Date(c.last_capture_time).toLocaleString(),
+          lastDetection: lastDetection ? {
+            species: lastDetection.species_name,
+            timestamp: new Date(lastDetection.timestamp).toLocaleString(),
+            confidence: lastDetection.confidence,
+          } : undefined,
+          lastDetectionSpecies: c.last_detection_species || undefined,
+        });
+        });
+        setCameras(mapped);
+      })
+      .catch((error) => setLoadError(error instanceof Error ? error.message : 'Could not load dashboard data.'));
+  }, []);
+
+  const totalDetections = summary?.total_detections ?? recentDetections.length;
+  const uniqueAnimals = summary?.unique_animals_estimated ?? 0;
+  const speciesCount = summary?.species_identified_count ?? 0;
+  const activeCameras = summary?.active_cameras_count ?? 0;
+  const totalCameras = summary?.total_cameras_count ?? 0;
+  const zonesCount = summary?.zones_monitored_count ?? 0;
+  const storageUsed = summary?.telemetry?.storage_used_gb ?? 0;
+  const storageTotal = summary?.telemetry?.storage_total_gb ?? 0;
+  const batteryPct = summary?.telemetry?.battery_overall_pct ?? 0;
+
+  const speciesDistribution = (summary?.species_distribution || []).map((s: any, idx: number) => ({
+    ...s,
+    color: s.color && s.color !== '#94a3b8' ? s.color : PALETTE[idx % PALETTE.length],
+  }));
+
+  const zoneDetections = (summary?.zone_detections || []).map((z: any, idx: number) => ({
+    ...z,
+    color: PALETTE[idx % PALETTE.length],
+  }));
+
+  const highestZone = zoneDetections.reduce(
+    (best: any, cur: any) => (!best || cur.count > best.count ? cur : best),
+    null
+  );
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Dashboard"
-        subtitle="Real-time insights from camera traps across forest zones"
-        tagline="Monitoring Today for a Wilder Tomorrow"
+        title="Forest Department Dashboard"
+        subtitle="Real-time wildlife detections, day-wise activity trends, and camera-trap telemetry"
+        tagline="Automated Forest Monitoring Command Center"
       />
+
+      {loadError && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          {loadError}
+          <button onClick={() => window.location.reload()} className="ml-3 font-semibold underline">Retry</button>
+        </div>
+      )}
 
       {/* KPI Cards Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <StatCard
           title="Total Detections"
-          value="1,248"
-          trend={{ value: "12% vs last week", isPositive: true }}
+          value={totalDetections.toString()}
+          subtitle="From video pipeline"
           icon={Activity}
           iconBgColor="bg-emerald-50"
           iconColor="text-emerald-700"
         />
 
         <StatCard
-          title="Estimated Unique Animals"
-          value="186"
-          subtitle="Cross-camera heuristic"
-          trend={{ value: "8% vs last week", isPositive: true }}
+          title="Unique Animals (Est.)"
+          value={uniqueAnimals.toString()}
+          subtitle="Heuristic estimate; not individual tracking"
           icon={Sparkles}
           iconBgColor="bg-teal-50"
           iconColor="text-teal-700"
         />
 
         <StatCard
-          title="Species Identified"
-          value="23"
-          trend={{ value: "0% vs last week", isNeutral: true }}
+          title="Categories Observed"
+          value={speciesCount.toString()}
+          subtitle="Cataloged in reserve"
           icon={Leaf}
           iconBgColor="bg-lime-50"
           iconColor="text-lime-700"
@@ -86,19 +176,17 @@ export const DashboardPage: React.FC = () => {
 
         <StatCard
           title="Active Cameras"
-          value={`${TELEMETRY_DATA.activeCamerasCount} / ${TELEMETRY_DATA.totalCamerasCount}`}
-          subtitle="12 offline • 4 maintenance"
-          trend={{ value: "85% online rate", isPositive: true }}
-          icon={Camera}
+          value={`${activeCameras} / ${totalCameras}`}
+          subtitle={`${totalCameras ? Math.round((activeCameras / totalCameras) * 100) : 0}% operational`}
+          icon={CameraIcon}
           iconBgColor="bg-sky-50"
           iconColor="text-sky-700"
         />
 
         <StatCard
           title="Zones Monitored"
-          value="10"
-          subtitle="Zone 01 to Zone 10"
-          trend={{ value: "100% Amazon coverage", isPositive: true }}
+          value={zonesCount.toString()}
+          subtitle="Area-wise coverage"
           icon={Layers}
           iconBgColor="bg-emerald-50"
           iconColor="text-emerald-700"
@@ -107,12 +195,12 @@ export const DashboardPage: React.FC = () => {
 
       {/* Middle Row: Analytics Visualizations */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* 1. Species Distribution */}
+        {/* 1. Model-Class Distribution */}
         <div className="bg-white rounded-xl p-5 border border-stone-200/80 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-sm font-semibold text-stone-800">Species Distribution</h3>
+            <h3 className="text-sm font-semibold text-stone-800">Model-Class Distribution</h3>
             <span className="text-[11px] font-medium text-stone-400 bg-stone-50 px-2 py-0.5 rounded border border-stone-100">
-              Last 30 days
+              Live DB
             </span>
           </div>
 
@@ -121,13 +209,13 @@ export const DashboardPage: React.FC = () => {
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={SPECIES_DISTRIBUTION}
+                    data={speciesDistribution}
                     innerRadius={50}
                     outerRadius={70}
                     paddingAngle={3}
                     dataKey="value"
                   >
-                    {SPECIES_DISTRIBUTION.map((entry, index) => (
+                    {speciesDistribution.map((entry: any, index: number) => (
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
@@ -138,15 +226,14 @@ export const DashboardPage: React.FC = () => {
                 </PieChart>
               </ResponsiveContainer>
             </div>
-            {/* Center Summary */}
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-              <span className="text-lg font-bold text-stone-800">1,248</span>
+              <span className="text-lg font-bold text-stone-800">{totalDetections}</span>
               <span className="text-[10px] text-stone-400 uppercase tracking-wider">Detections</span>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 pt-2 border-t border-stone-100 text-xs">
-            {SPECIES_DISTRIBUTION.map((s) => (
+            {speciesDistribution.slice(0, 6).map((s: any) => (
               <div key={s.name} className="flex items-center justify-between text-stone-600">
                 <div className="flex items-center space-x-1.5 truncate">
                   <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: s.color }}></span>
@@ -158,69 +245,64 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
 
-        {/* 2. Diurnal Activity Pattern */}
+        {/* 2. Day-Wise Animal Activity */}
         <div className="bg-white rounded-xl p-5 border border-stone-200/80 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-sm font-semibold text-stone-800">Activity Pattern (Diurnal Curve)</h3>
+            <h3 className="text-sm font-semibold text-stone-800">Day-Wise Animal Activity</h3>
             <span className="text-[11px] font-medium text-stone-400 bg-stone-50 px-2 py-0.5 rounded border border-stone-100">
-              Last 7 days
+              Daily Trend
             </span>
           </div>
 
           <div className="flex items-center gap-3 text-[11px] text-stone-500 mb-2">
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> Chital</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-700"></span> Wild Boar</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500"></span> Leopard</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-slate-400"></span> Others</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-600"></span> Total</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-600"></span> Zone A</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-600"></span> Zone B</span>
           </div>
 
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={HOURLY_ACTIVITY_DATA} margin={{ top: 5, right: 10, left: -25, bottom: 0 }}>
+              <AreaChart data={dailyActivity} margin={{ top: 5, right: 10, left: -25, bottom: 0 }}>
                 <defs>
-                  <linearGradient id="chitalGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.4}/>
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
-                  </linearGradient>
-                  <linearGradient id="boarGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#b45309" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="#b45309" stopOpacity={0}/>
+                  <linearGradient id="totalGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#059669" stopOpacity={0.35} />
+                    <stop offset="95%" stopColor="#059669" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <XAxis dataKey="time" tick={{ fontSize: 10, fill: '#94a3b8' }} />
-                <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} />
+                <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#94a3b8' }} />
+                <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} allowDecimals={false} />
                 <Tooltip contentStyle={{ borderRadius: '8px', fontSize: '11px', border: '1px solid #e2e8f0' }} />
-                <Area type="monotone" dataKey="chital" stroke="#10b981" fillOpacity={1} fill="url(#chitalGrad)" />
-                <Area type="monotone" dataKey="wildBoar" stroke="#b45309" fillOpacity={1} fill="url(#boarGrad)" />
-                <Area type="monotone" dataKey="leopard" stroke="#f59e0b" fillOpacity={0} />
+                <Area type="monotone" dataKey="total" stroke="#059669" strokeWidth={2} fillOpacity={1} fill="url(#totalGrad)" />
+                <Area type="monotone" dataKey="Zone A" stroke="#d97706" fillOpacity={0} />
+                <Area type="monotone" dataKey="Zone B" stroke="#0284c7" fillOpacity={0} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
           <div className="text-[11px] text-stone-400 text-center pt-2 border-t border-stone-100">
-            Detections peak in early morning (06:00 - 09:00) and twilight (18:00 - 20:00)
+            Tracks day-over-day wildlife counts & flags sharp drops as anomalies
           </div>
         </div>
 
         {/* 3. Zone-wise Detections */}
         <div className="bg-white rounded-xl p-5 border border-stone-200/80 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-sm font-semibold text-stone-800">Zone-wise Detections</h3>
+            <h3 className="text-sm font-semibold text-stone-800">Area-Wise Detections</h3>
             <span className="text-[11px] font-medium text-stone-400 bg-stone-50 px-2 py-0.5 rounded border border-stone-100">
-              Last 7 days
+              All Zones
             </span>
           </div>
 
           <div className="h-48 w-full mt-2">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={ZONE_DETECTIONS_DATA} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
+              <BarChart data={zoneDetections} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
                 <XAxis dataKey="zone" tick={{ fontSize: 10, fill: '#64748b' }} />
-                <YAxis tick={{ fontSize: 10, fill: '#64748b' }} />
+                <YAxis tick={{ fontSize: 10, fill: '#64748b' }} allowDecimals={false} />
                 <Tooltip
                   formatter={(val: any) => [`${val} detections`, 'Total']}
                   contentStyle={{ borderRadius: '8px', fontSize: '11px', border: '1px solid #e2e8f0' }}
                 />
                 <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                  {ZONE_DETECTIONS_DATA.map((entry, index) => (
+                  {zoneDetections.map((entry: any, index: number) => (
                     <Cell key={`bar-${index}`} fill={entry.color} />
                   ))}
                 </Bar>
@@ -229,7 +311,12 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="flex justify-between items-center text-xs pt-2 border-t border-stone-100 text-stone-600">
-            <span>Highest: <strong className="text-emerald-700">Zone 06 (210)</strong></span>
+            <span>
+              Highest:{' '}
+              <strong className="text-emerald-700">
+                {highestZone ? `${highestZone.zone} (${highestZone.count})` : '—'}
+              </strong>
+            </span>
             <button
               onClick={() => navigate('/zones')}
               className="text-emerald-700 hover:text-emerald-800 font-semibold text-[11px] flex items-center gap-1"
@@ -240,14 +327,14 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Bottom Main Grid: Recent Detections + Forest Map */}
+      {/* Bottom Main Grid: Recent Detections + Satellite Forest Map */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Recent AI Detections Grid (7 cols) */}
         <div className="lg:col-span-7 bg-white rounded-xl p-5 border border-stone-200/80 shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-sm font-semibold text-stone-900">Recent AI Detections</h3>
-              <p className="text-xs text-stone-400">Latest camera trap events with model inference</p>
+              <p className="text-xs text-stone-400">Latest saved model detections from processed video</p>
             </div>
             <button
               onClick={() => navigate('/detections')}
@@ -258,7 +345,7 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
-            {RECENT_DETECTIONS.map((det) => (
+            {recentDetections.map((det) => (
               <div
                 key={det.id}
                 onClick={() => navigate('/detections')}
@@ -266,22 +353,20 @@ export const DashboardPage: React.FC = () => {
               >
                 <div className="relative h-28 w-full overflow-hidden bg-stone-800">
                   <img
-                    src={det.image}
-                    alt={det.species}
+                    src={det.image_url}
+                    alt={det.species_name}
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                   />
-                  {/* Bounding box simulation pill */}
                   <div className="absolute top-2 left-2 bg-emerald-600/90 backdrop-blur-xs text-white text-[10px] font-semibold px-2 py-0.5 rounded shadow-xs">
-                    {det.species.split(' ')[0]} {det.confidence}
+                    Model: {det.species_name.split(' ')[0]} {Math.round(det.confidence * 100)}%
                   </div>
                 </div>
 
                 <div className="p-2.5 text-xs">
-                  <div className="font-semibold text-stone-800 truncate">{det.species}</div>
+                  <div className="font-semibold text-stone-800 truncate">{det.species_name}</div>
                   <div className="flex items-center justify-between text-[10px] text-stone-500 mt-1">
-                    <span>{det.cameraId}</span>
-                    <span>{det.timestamp.split(' ')[2]} {det.timestamp.split(' ')[3]}</span>
-                    <span className="font-medium text-emerald-700">{det.zone}</span>
+                    <span className="font-mono">{det.camera_id}</span>
+                    <span className="font-medium text-emerald-700">{det.zone_id}</span>
                   </div>
                 </div>
               </div>
@@ -289,13 +374,12 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Forest Map & Camera Locations (5 cols) */}
-        {/* Forest Map & Camera Traps (5 cols) */}
+        {/* Real-World Forest Satellite Map & Camera Locations (5 cols) */}
         <div className="lg:col-span-5 bg-white rounded-xl p-5 border border-stone-200/80 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
             <div>
-              <h3 className="text-sm font-semibold text-stone-900">Amazon Rainforest Map & Traps</h3>
-              <p className="text-xs text-stone-400">Interactive OpenStreetMap across 10 demonstration zones (Brazil)</p>
+              <h3 className="text-sm font-semibold text-stone-900">Forest Reserve Map & Cameras</h3>
+              <p className="text-xs text-stone-400">Satellite & terrain view with area-wise camera traps</p>
             </div>
             <button
               onClick={() => navigate('/cameras')}
@@ -305,9 +389,8 @@ export const DashboardPage: React.FC = () => {
             </button>
           </div>
 
-          {/* Interactive Leaflet Map Component */}
           <WildWatchMap
-            cameras={CAMERAS_108}
+            cameras={cameras}
             height="340px"
             compactMode={false}
             showFilters={true}
@@ -315,8 +398,10 @@ export const DashboardPage: React.FC = () => {
           />
 
           <div className="mt-3 flex items-center justify-between text-xs text-stone-500">
-            <span>Coordinate System: WGS84 (Amazonas, Brazil)</span>
-            <span className="font-medium text-emerald-700">108 Active Nodes • 10 Zones</span>
+            <span>Coordinate System: WGS84</span>
+            <span className="font-medium text-emerald-700">
+              {cameras.length} Camera Nodes • {zonesCount} Zones
+            </span>
           </div>
         </div>
       </div>
@@ -328,7 +413,7 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-rose-600" />
-              <h3 className="text-sm font-semibold text-stone-800">Priority Alerts</h3>
+              <h3 className="text-sm font-semibold text-stone-800">Priority & Anomaly Alerts</h3>
             </div>
             <button
               onClick={() => navigate('/alerts')}
@@ -339,66 +424,71 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="space-y-2.5 flex-1">
-            {PRIORITY_ALERTS.map((alert) => (
-              <div
-                key={alert.id}
-                className="p-2.5 rounded-lg border border-stone-100 bg-stone-50/70 hover:bg-stone-50 transition"
-              >
-                <div className="flex items-start justify-between">
-                  <div className="text-xs font-semibold text-stone-800">{alert.title}</div>
-                  <span className="text-[10px] text-stone-400">{alert.timestamp}</span>
+            {alerts.length === 0 ? (
+              <div className="text-xs text-stone-400 py-6 text-center">No pending alerts</div>
+            ) : (
+              alerts.map((alert) => (
+                <div
+                  key={alert.id}
+                  onClick={() => navigate('/alerts')}
+                  className="p-2.5 rounded-lg border border-stone-100 bg-stone-50/70 hover:bg-stone-50 cursor-pointer transition"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-xs font-semibold text-stone-800">{alert.title}</div>
+                    <Badge variant={alert.severity === 'high' ? 'danger' : 'warning'} size="sm">
+                      {alert.severity}
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-stone-500 mt-1 line-clamp-2">{alert.description}</p>
                 </div>
-                <p className="text-[11px] text-stone-500 mt-1 line-clamp-2">{alert.description}</p>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
 
         {/* Resource Availability */}
         <div className="bg-white rounded-xl p-5 border border-stone-200/80 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-stone-800">Resource Availability</h3>
-            <Badge variant="online" size="sm" dot>Live Telemetry</Badge>
+            <h3 className="text-sm font-semibold text-stone-800">Field Fleet Telemetry</h3>
+            <Badge variant={activeCameras ? 'online' : 'neutral'} size="sm" dot>{activeCameras ? 'Online' : 'Unavailable'}</Badge>
           </div>
 
           <div className="space-y-4 my-auto">
-            {/* Storage Progress */}
             <div>
               <div className="flex justify-between text-xs mb-1">
                 <span className="text-stone-600 flex items-center gap-1.5">
                   <HardDrive className="w-3.5 h-3.5 text-stone-400" /> Storage Capacity
                 </span>
                 <span className="font-semibold text-stone-800">
-                  {TELEMETRY_DATA.storageUsedGb} GB / {TELEMETRY_DATA.storageTotalGb} GB (62%)
+                  {storageUsed} GB / {storageTotal} GB (                  {storageTotal ? Math.round((storageUsed / storageTotal) * 100) : 0}%)
                 </span>
               </div>
               <div className="w-full bg-stone-100 rounded-full h-2 overflow-hidden">
-                <div className="bg-emerald-600 h-2 rounded-full" style={{ width: '62%' }}></div>
+                <div
+                  className="bg-emerald-600 h-2 rounded-full"
+                  style={{ width: `${storageTotal ? Math.round((storageUsed / storageTotal) * 100) : 0}%` }}
+                />
               </div>
             </div>
 
-            {/* Battery Status */}
             <div>
               <div className="flex justify-between text-xs mb-1">
                 <span className="text-stone-600 flex items-center gap-1.5">
                   <BatteryCharging className="w-3.5 h-3.5 text-emerald-600" /> Battery Health
                 </span>
-                <span className="font-semibold text-stone-800">
-                  {TELEMETRY_DATA.batteryOverallPct}% Average
-                </span>
+                <span className="font-semibold text-stone-800">{batteryPct}% Average</span>
               </div>
               <div className="w-full bg-stone-100 rounded-full h-2 overflow-hidden">
-                <div className="bg-emerald-500 h-2 rounded-full" style={{ width: '87%' }}></div>
+                <div className="bg-emerald-500 h-2 rounded-full" style={{ width: `${batteryPct}%` }} />
               </div>
               <div className="text-[10px] text-stone-400 mt-1 flex justify-between">
-                <span>92 / 108 online with solar backup</span>
-                <span className="text-amber-600 font-medium">3 low battery warnings</span>
+                <span>{activeCameras} / {totalCameras} online with solar backup</span>
               </div>
             </div>
           </div>
 
           <div className="text-[11px] text-stone-400 pt-2 border-t border-stone-100">
-            Telemetry refreshed every 60s from edge gateways
+            Synced with camera-trap fleet database
           </div>
         </div>
 
@@ -406,16 +496,16 @@ export const DashboardPage: React.FC = () => {
         <div className="bg-white rounded-xl p-5 border border-stone-200/80 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold text-stone-800">Quick Actions</h3>
-            <span className="text-xs text-stone-400">Operational Tools</span>
+            <span className="text-xs text-stone-400">Forest Dept Tools</span>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 my-auto">
             <button
-              onClick={() => navigate('/live')}
+              onClick={() => navigate('/detections')}
               className="p-3 rounded-lg border border-emerald-100 bg-emerald-50/60 hover:bg-emerald-100/70 text-emerald-800 text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition text-center"
             >
-              <Video className="w-4 h-4 text-emerald-700" />
-              <span>View Live Feed</span>
+              <Scan className="w-4 h-4 text-emerald-700" />
+              <span>Inspect Detections</span>
             </button>
 
             <button
@@ -426,13 +516,13 @@ export const DashboardPage: React.FC = () => {
               <span>Generate Report</span>
             </button>
 
-            <button
-              onClick={() => navigate('/detections')}
+            <a
+              href={getExportCsvUrl()}
               className="p-3 rounded-lg border border-stone-200 bg-stone-50 hover:bg-stone-100 text-stone-700 text-xs font-semibold flex flex-col items-center justify-center gap-1.5 transition text-center"
             >
               <Download className="w-4 h-4 text-stone-600" />
-              <span>Export Data</span>
-            </button>
+              <span>Export CSV</span>
+            </a>
 
             <button
               onClick={() => navigate('/cameras')}
@@ -444,7 +534,7 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="text-[11px] text-stone-400 pt-2 border-t border-stone-100">
-            Direct access to field operational tools
+            Direct access to Forest Department operational tools
           </div>
         </div>
       </div>

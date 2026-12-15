@@ -57,7 +57,7 @@ export const ZONE_DETECTIONS_DATA = [
 export const RECENT_DETECTIONS: Detection[] = [
   {
     id: 'det-001',
-    image: 'https://images.unsplash.com/photo-1561731216-c3a4d99437d5?w=600&auto=format&fit=crop&q=80',
+    image: '/media/frames/12208394-hd_1920_1080_60fps_thumb.jpg',
     species: 'Jaguar',
     scientificName: 'Panthera onca',
     confidence: 0.96,
@@ -74,7 +74,7 @@ export const RECENT_DETECTIONS: Detection[] = [
   },
   {
     id: 'det-002',
-    image: 'https://images.unsplash.com/photo-1618843479313-40f8afb4b4d8?w=600&auto=format&fit=crop&q=80',
+    image: '/media/frames/14837135_3840_2160_25fps_thumb.jpg',
     species: 'Harpy Eagle',
     scientificName: 'Harpia harpyja',
     confidence: 0.94,
@@ -91,7 +91,7 @@ export const RECENT_DETECTIONS: Detection[] = [
   },
   {
     id: 'det-003',
-    image: 'https://images.unsplash.com/photo-1544979590-37e9b47eb705?w=600&auto=format&fit=crop&q=80',
+    image: '/media/frames/12316432_1080_1920_30fps_thumb.jpg',
     species: 'South American Tapir',
     scientificName: 'Tapirus terrestris',
     confidence: 0.91,
@@ -107,7 +107,7 @@ export const RECENT_DETECTIONS: Detection[] = [
   },
   {
     id: 'det-004',
-    image: 'https://images.unsplash.com/photo-1551984259-281b376c6691?w=600&auto=format&fit=crop&q=80',
+    image: '/media/frames/15899595_2160_2160_30fps_thumb.jpg',
     species: 'Giant River Otter',
     scientificName: 'Pteronura brasiliensis',
     confidence: 0.89,
@@ -123,7 +123,7 @@ export const RECENT_DETECTIONS: Detection[] = [
   },
   {
     id: 'det-005',
-    image: 'https://images.unsplash.com/photo-1534567153574-2b12153a87f0?w=600&auto=format&fit=crop&q=80',
+    image: '/media/frames/16601999_2160_3840_60fps_thumb.jpg',
     species: 'Brown-throated Sloth',
     scientificName: 'Bradypus tridactylus',
     confidence: 0.92,
@@ -139,7 +139,7 @@ export const RECENT_DETECTIONS: Detection[] = [
   },
   {
     id: 'det-006',
-    image: 'https://images.unsplash.com/photo-1548767797-d8c844163c4c?w=600&auto=format&fit=crop&q=80',
+    image: '/media/frames/19398183-hd_1080_1920_30fps_thumb.jpg',
     species: 'Black Caiman',
     scientificName: 'Melanosuchus niger',
     confidence: 0.88,
@@ -361,12 +361,13 @@ export const CAMERAS_108: Camera[] = Array.from({ length: 108 }, (_, i) => {
   const species = amazonSpecies[(index * 3) % amazonSpecies.length];
 
   const thumbnails = [
-    'https://images.unsplash.com/photo-1561731216-c3a4d99437d5?w=400&auto=format&fit=crop&q=70',
-    'https://images.unsplash.com/photo-1618843479313-40f8afb4b4d8?w=400&auto=format&fit=crop&q=70',
-    'https://images.unsplash.com/photo-1544979590-37e9b47eb705?w=400&auto=format&fit=crop&q=70',
-    'https://images.unsplash.com/photo-1551984259-281b376c6691?w=400&auto=format&fit=crop&q=70',
-    'https://images.unsplash.com/photo-1534567153574-2b12153a87f0?w=400&auto=format&fit=crop&q=70',
-    'https://images.unsplash.com/photo-1548767797-d8c844163c4c?w=400&auto=format&fit=crop&q=70',
+    '/media/frames/12208394-hd_1920_1080_60fps_thumb.jpg',
+    '/media/frames/12316432_1080_1920_30fps_thumb.jpg',
+    '/media/frames/14837135_3840_2160_25fps_thumb.jpg',
+    '/media/frames/15899595_2160_2160_30fps_thumb.jpg',
+    '/media/frames/16601999_2160_3840_60fps_thumb.jpg',
+    '/media/frames/19398183-hd_1080_1920_30fps_thumb.jpg',
+    '/media/frames/3765248-uhd_3840_2160_30fps_thumb.jpg',
   ];
 
   return {

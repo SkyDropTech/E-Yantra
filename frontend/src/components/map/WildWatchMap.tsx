@@ -4,7 +4,6 @@ import {
   TileLayer,
   Marker,
   Popup,
-  GeoJSON,
   useMap,
 } from 'react-leaflet';
 import L from 'leaflet';
@@ -19,18 +18,17 @@ import {
   HardDrive,
   Compass,
   Camera as CameraIcon,
-  X,
-  ArrowRight,
 } from 'lucide-react';
 
 import type { Camera, CameraMarkerStatus } from '../../types';
 import { Badge } from '../common/Badge';
-import { FOREST_ZONES_GEOJSON, type ForestZoneProperties } from '../../data/forestZonesGeoJSON';
-import {
-  SANCTUARY_MAP_CONFIG,
-  getCameraMarkerStatus,
-  RECENT_DETECTIONS,
-} from '../../data/mockData';
+
+const PENCH_CENTER: [number, number] = [21.6950552, 79.2487702];
+
+const getCameraMarkerStatus = (camera: Camera): CameraMarkerStatus => {
+  if (camera.hasAlert) return 'alert';
+  return camera.status === 'offline' || camera.status === 'maintenance' ? camera.status : 'online';
+};
 
 // Custom SVG-based Leaflet DivIcon for crisp rendering and zero missing-asset issues
 const createCustomMarkerIcon = (status: CameraMarkerStatus, isSelected: boolean = false) => {
@@ -94,9 +92,11 @@ const createCustomMarkerIcon = (status: CameraMarkerStatus, isSelected: boolean 
 function MapViewController({
   selectedCamera,
   resetTrigger,
+  center,
 }: {
   selectedCamera?: Camera | null;
   resetTrigger: number;
+  center: [number, number];
 }) {
   const map = useMap();
 
@@ -110,22 +110,19 @@ function MapViewController({
   // Pan to selected camera trap
   useEffect(() => {
     if (selectedCamera) {
-      map.flyTo([selectedCamera.location.lat, selectedCamera.location.lng], 13, {
+      map.flyTo([selectedCamera.location.lat, selectedCamera.location.lng], 14, {
         animate: true,
         duration: 0.8,
       });
     }
   }, [selectedCamera, map]);
 
-  // Reset to full Amazon demonstration region
+  // Reset or recenter when cameras dataset changes
   useEffect(() => {
-    if (resetTrigger > 0) {
-      map.flyTo(SANCTUARY_MAP_CONFIG.center, SANCTUARY_MAP_CONFIG.defaultZoom, {
-        animate: true,
-        duration: 0.8,
-      });
+    if (resetTrigger > 0 || !selectedCamera) {
+      map.setView(center, 12, { animate: true });
     }
-  }, [resetTrigger, map]);
+  }, [resetTrigger, center, selectedCamera, map]);
 
   return null;
 }
@@ -164,7 +161,7 @@ function CustomMapControls({
         <button
           type="button"
           onClick={onReset}
-          title="Reset Amazon View"
+          title="Reset map view"
           className="p-2 hover:bg-stone-100 hover:text-emerald-700 transition flex items-center justify-center border-b border-stone-200"
         >
           <Compass className="w-4 h-4" />
@@ -207,15 +204,21 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
 }) => {
   const [resetTrigger, setResetTrigger] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [showZones, setShowZones] = useState(true);
   const [showMarkers, setShowMarkers] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'online' | 'offline' | 'alert'>('all');
+  const [mapLayer, setMapLayer] = useState<'satellite' | 'terrain' | 'street'>('satellite');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'online' | 'offline' | 'alert' | 'maintenance'>('all');
+
+  const mapCenter = useMemo<[number, number]>(() => {
+    if (cameras.length === 0) return PENCH_CENTER;
+    const avgLat = cameras.reduce((acc, c) => acc + c.location.lat, 0) / cameras.length;
+    const avgLng = cameras.reduce((acc, c) => acc + c.location.lng, 0) / cameras.length;
+    return [avgLat, avgLng];
+  }, [cameras]);
   const [zoneFilter, setZoneFilter] = useState<'all' | string>('all');
   const [speciesFilter, setSpeciesFilter] = useState<string>('all');
-  const [selectedZoneInfo, setSelectedZoneInfo] = useState<ForestZoneProperties | null>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
 
-  // Extract unique species across all cameras for filter dropdown
+  // Extract unique model labels across all cameras for filter dropdown
   const uniqueSpecies = useMemo(() => {
     const set = new Set<string>();
     cameras.forEach((c) => {
@@ -224,6 +227,12 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
       }
     });
     return Array.from(set).sort();
+  }, [cameras]);
+
+  const uniqueZones = useMemo(() => {
+    const zones = new Map<string, string>();
+    cameras.forEach((camera) => zones.set(camera.zone, camera.zoneName));
+    return Array.from(zones.entries()).sort(([a], [b]) => a.localeCompare(b));
   }, [cameras]);
 
   // Compute marker statuses and counts
@@ -244,7 +253,7 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
     return { online, offline, alert, maintenance, total: cameras.length };
   }, [cameras]);
 
-  // Filter cameras according to user filters (zone, status, animal species)
+  // Filter cameras according to user filters (zone, status, model label)
   const filteredCameras = useMemo(() => {
     return cameras.filter((cam) => {
       const markerStatus = getCameraMarkerStatus(cam);
@@ -252,7 +261,8 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
         statusFilter === 'all' ||
         (statusFilter === 'online' && markerStatus === 'online') ||
         (statusFilter === 'offline' && markerStatus === 'offline') ||
-        (statusFilter === 'alert' && markerStatus === 'alert');
+        (statusFilter === 'alert' && markerStatus === 'alert') ||
+        (statusFilter === 'maintenance' && markerStatus === 'maintenance');
 
       const matchesZone =
         zoneFilter === 'all' ||
@@ -267,67 +277,12 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
     });
   }, [cameras, statusFilter, zoneFilter, speciesFilter]);
 
-  // Filter recent detections matching the selected zone
-  const selectedZoneDetections = useMemo(() => {
-    if (!selectedZoneInfo) return [];
-    return RECENT_DETECTIONS.filter(
-      (d) =>
-        d.zone === selectedZoneInfo.id ||
-        d.zoneName?.toLowerCase().includes(selectedZoneInfo.id.toLowerCase())
-    );
-  }, [selectedZoneInfo]);
-
-  // Style function for the 10 green Forest Zone polygons
-  const getZoneStyle = (feature: any) => {
-    const props = feature?.properties as ForestZoneProperties;
-    const isSelected = selectedZoneInfo?.id === props?.id;
-    return {
-      color: props?.color || '#059669',
-      weight: isSelected ? 3.5 : 2,
-      opacity: isSelected ? 1 : 0.85,
-      dashArray: isSelected ? '' : '4, 4',
-      fillColor: props?.fillColor || '#10b981',
-      fillOpacity: isSelected ? 0.36 : 0.20,
-    };
-  };
-
-  // Interactive handler for GeoJSON features
-  const onEachZoneFeature = (feature: any, layer: L.Layer) => {
-    const props = feature.properties as ForestZoneProperties;
-    // Add tooltip label for clear zone identification
-    layer.bindTooltip(
-      `<div class="font-bold text-xs text-stone-900">${props.id}</div><div class="text-[10px] text-stone-600">${props.name.split(' - ')[1] || props.name}</div>`,
-      {
-        permanent: false,
-        direction: 'center',
-        className: 'wildwatch-zone-tooltip',
-      }
-    );
-
-    layer.on({
-      mouseover: (e) => {
-        const target = e.target;
-        target.setStyle({
-          weight: 3,
-          fillOpacity: 0.34,
-          dashArray: '',
-        });
-      },
-      mouseout: (e) => {
-        const target = e.target;
-        target.setStyle(getZoneStyle(feature));
-      },
-      click: () => {
-        setSelectedZoneInfo(props);
-      },
-    });
-  };
-
   const handleResetView = () => {
     setResetTrigger((prev) => prev + 1);
     setStatusFilter('all');
     setZoneFilter('all');
     setSpeciesFilter('all');
+    setMapLayer('street');
   };
 
   const handleToggleFullscreen = () => {
@@ -357,17 +312,13 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
       className={`relative rounded-xl overflow-hidden border border-emerald-900/20 bg-stone-100 shadow-xs flex flex-col ${className}`}
       style={{ height: isFullscreen ? '100vh' : height }}
     >
-      {/* Top Map Toolbar: Amazon Header, Filters & Reset Button */}
+      {/* Top Map Toolbar */}
       <div className="absolute top-3 left-3 z-[1000] flex flex-wrap items-center gap-2 pointer-events-auto max-w-[calc(100%-80px)]">
-        {/* Amazon Basin Region Badge */}
         <div className="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-lg shadow-sm border border-emerald-200/80 flex items-center gap-2 text-xs">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse"></span>
-          <span className="font-bold text-stone-900">Amazon Rainforest (Brazil)</span>
+          <span className="font-bold text-stone-900">Camera Trap Network</span>
           <span className="text-[10px] text-stone-500 font-medium hidden sm:inline">
-            • 10 Zones • {filteredCameras.length} Traps Visible
-          </span>
-          <span className="text-[10px] bg-amber-50 text-amber-800 font-semibold px-1.5 py-0.5 rounded border border-amber-200/70">
-            Illustrative Demo • Simulated
+            • {uniqueZones.length} zones • {filteredCameras.length} cameras visible
           </span>
         </div>
 
@@ -380,10 +331,10 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
               onChange={(e) => setZoneFilter(e.target.value)}
               className="bg-stone-50 border border-stone-200 text-stone-700 rounded px-2 py-1 text-[11px] font-medium focus:outline-none focus:ring-1 focus:ring-emerald-600 cursor-pointer"
             >
-              <option value="all">All 10 Zones</option>
-              {FOREST_ZONES_GEOJSON.features.map((f) => (
-                <option key={f.properties.id} value={f.properties.id}>
-                  {f.properties.id} ({f.properties.name.split(' - ')[1] || f.properties.name})
+              <option value="all">All zones</option>
+              {uniqueZones.map(([zoneId, zoneName]) => (
+                <option key={zoneId} value={zoneId}>
+                  {zoneId} ({zoneName})
                 </option>
               ))}
             </select>
@@ -398,15 +349,16 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
               <option value="online">Online ({statusCounts.online})</option>
               <option value="alert">Alerts ({statusCounts.alert})</option>
               <option value="offline">Offline ({statusCounts.offline})</option>
+              <option value="maintenance">Maintenance ({statusCounts.maintenance})</option>
             </select>
 
-            {/* Species Filter */}
+            {/* Model Label Filter */}
             <select
               value={speciesFilter}
               onChange={(e) => setSpeciesFilter(e.target.value)}
               className="bg-stone-50 border border-stone-200 text-stone-700 rounded px-2 py-1 text-[11px] font-medium focus:outline-none focus:ring-1 focus:ring-emerald-600 cursor-pointer max-w-[140px]"
             >
-              <option value="all">All Species</option>
+              <option value="all">All model labels</option>
               {uniqueSpecies.map((sp) => (
                 <option key={sp} value={sp}>
                   {sp}
@@ -418,7 +370,7 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
             <button
               type="button"
               onClick={handleResetView}
-              title="Reset View to Amazon Rainforest Center"
+              title="Reset map view"
               className="px-2 py-1 text-stone-600 hover:text-emerald-800 hover:bg-stone-100 rounded flex items-center gap-1 font-semibold transition"
             >
               <RotateCcw className="w-3 h-3 text-stone-500" />
@@ -428,18 +380,8 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
         )}
       </div>
 
-      {/* Layer Visibility Toggles (Top Left Secondary) */}
+      {/* Layer controls */}
       <div className="absolute top-14 left-3 z-[1000] flex items-center gap-1 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-lg shadow-sm border border-stone-200/90 text-[11px] text-stone-700 pointer-events-auto">
-        <label className="flex items-center gap-1.5 cursor-pointer hover:text-emerald-800 px-1 py-0.5">
-          <input
-            type="checkbox"
-            checked={showZones}
-            onChange={(e) => setShowZones(e.target.checked)}
-            className="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500 border-stone-300 cursor-pointer"
-          />
-          <span className="font-semibold text-stone-800">10 Forest Zones</span>
-        </label>
-        <div className="h-3 w-px bg-stone-200"></div>
         <label className="flex items-center gap-1.5 cursor-pointer hover:text-emerald-800 px-1 py-0.5">
           <input
             type="checkbox"
@@ -449,30 +391,59 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
           />
           <span className="font-semibold text-stone-800">Camera Traps ({filteredCameras.length})</span>
         </label>
+        <div className="h-3 w-px bg-stone-200"></div>
+        <div className="flex items-center gap-0.5 bg-stone-100 rounded-md p-0.5">
+          {(['satellite', 'terrain', 'street'] as const).map((layer) => (
+            <button
+              key={layer}
+              onClick={() => setMapLayer(layer)}
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold capitalize transition ${
+                mapLayer === layer ? 'bg-emerald-800 text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              {layer}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Interactive React Leaflet Map */}
+      {/* Interactive camera map */}
       <MapContainer
-        center={SANCTUARY_MAP_CONFIG.center}
-        zoom={SANCTUARY_MAP_CONFIG.defaultZoom}
-        minZoom={SANCTUARY_MAP_CONFIG.minZoom}
-        maxZoom={SANCTUARY_MAP_CONFIG.maxZoom}
-        maxBounds={SANCTUARY_MAP_CONFIG.maxBounds}
+        center={mapCenter}
+        zoom={12}
+        minZoom={3}
+        maxZoom={19}
         zoomControl={false}
         scrollWheelZoom={true}
         className="w-full h-full z-10"
       >
-        {/* OpenStreetMap TileLayer with strict Attribution */}
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          maxZoom={19}
-        />
+        {mapLayer === 'satellite' && (
+          <TileLayer
+            attribution="Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics"
+            url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+            maxZoom={19}
+          />
+        )}
+        {mapLayer === 'terrain' && (
+          <TileLayer
+            attribution="Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap"
+            url="https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
+            maxZoom={17}
+          />
+        )}
+        {mapLayer === 'street' && (
+          <TileLayer
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            maxZoom={19}
+          />
+        )}
 
         {/* View Controller */}
         <MapViewController
           selectedCamera={selectedCamera}
           resetTrigger={resetTrigger}
+          center={mapCenter}
         />
 
         {/* Custom Zoom & Fullscreen Controls */}
@@ -481,16 +452,6 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
           onToggleFullscreen={handleToggleFullscreen}
           isFullscreen={isFullscreen}
         />
-
-        {/* 10 Forest Zones GeoJSON Layer (Green Semi-Transparent Polygons) */}
-        {showZones && (
-          <GeoJSON
-            key={`geojson-amazon-zones-${showZones}-${selectedZoneInfo?.id || 'none'}`}
-            data={FOREST_ZONES_GEOJSON}
-            style={getZoneStyle}
-            onEachFeature={onEachZoneFeature}
-          />
-        )}
 
         {/* Camera Trap Markers */}
         {showMarkers &&
@@ -523,7 +484,7 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
                           </h4>
                         </div>
                         <p className="text-[10px] text-stone-400 font-mono mt-0.5">
-                          {cam.location.lat.toFixed(4)}° S, {Math.abs(cam.location.lng).toFixed(4)}° W
+                          {Math.abs(cam.location.lat).toFixed(4)}° {cam.location.lat >= 0 ? 'N' : 'S'}, {Math.abs(cam.location.lng).toFixed(4)}° {cam.location.lng >= 0 ? 'E' : 'W'}
                         </p>
                       </div>
 
@@ -548,7 +509,7 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
                     <div className="py-2 text-xs flex items-center justify-between text-stone-600">
                       <span className="text-stone-400">Monitoring Zone:</span>
                       <span className="font-semibold text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded text-[11px] border border-emerald-200/70">
-                        {cam.zone} — {cam.zoneName.replace(/Zone \d+ - /, '')}
+                        {cam.zone} — {cam.zoneName}
                       </span>
                     </div>
 
@@ -604,13 +565,13 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
                               </span>
                             </div>
                             <div className="text-[10px] text-stone-400 truncate mt-0.5">
-                              Model: YOLOv8-AmazonBio Edge
+                              Model-generated label · verify before use
                             </div>
                           </div>
                         </div>
                       ) : (
                         <div className="text-[11px] text-stone-400 italic py-1">
-                          Camera offline. Awaiting satellite/LoRa uplink telemetry.
+                          No recent detection is linked to this camera.
                         </div>
                       )}
                     </div>
@@ -643,10 +604,10 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
                       </div>
                     </div>
 
-                    {/* Footer: Simulated Data tag */}
+                    {/* Camera metadata */}
                     <div className="mt-2 pt-1.5 border-t border-stone-100 flex items-center justify-between text-[10px] text-stone-400">
-                      <span>Model: {cam.model}</span>
-                      <span className="text-amber-700 font-medium bg-amber-50 px-1 rounded">Simulated Node</span>
+                      <span>Hardware: {cam.model}</span>
+                      <span>Configured camera</span>
                     </div>
                   </div>
                 </Popup>
@@ -655,11 +616,11 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
           })}
       </MapContainer>
 
-      {/* Map Legend Overlay (Bottom Left) */}
+      {/* Map legend */}
       {showLegend && (
         <div className="absolute bottom-3 left-3 z-[1000] bg-stone-900/90 backdrop-blur-md px-3.5 py-2.5 rounded-lg text-white text-[11px] border border-stone-700/80 shadow-md max-w-[360px] pointer-events-auto">
           <div className="flex items-center justify-between gap-4 font-semibold text-stone-200 text-[10px] uppercase tracking-wider mb-1.5">
-            <span className="text-emerald-400">Amazon Monitoring Legend</span>
+        <span className="text-emerald-400">Camera Status</span>
             <span className="text-stone-400 lowercase font-normal">WGS84 • EPSG:4326</span>
           </div>
 
@@ -683,170 +644,6 @@ export const WildWatchMap: React.FC<WildWatchMapProps> = ({
             </div>
           </div>
 
-          {/* 10 Demonstration Zone Swatches */}
-          {showZones && (
-            <div className="pt-2 mt-2 border-t border-stone-800 text-[10px] text-stone-400 space-y-1">
-              <div className="flex items-center justify-between font-medium text-stone-300">
-                <span>10 Demonstration Zones:</span>
-                <span className="text-amber-400/90 text-[9px]">Illustrative Overlays</span>
-              </div>
-              <div className="grid grid-cols-5 gap-1 text-[9px]">
-                {FOREST_ZONES_GEOJSON.features.map((f) => (
-                  <button
-                    key={f.properties.id}
-                    type="button"
-                    onClick={() => setSelectedZoneInfo(f.properties)}
-                    className="flex items-center gap-1 p-0.5 rounded hover:bg-stone-800 transition text-left"
-                    title={f.properties.name}
-                  >
-                    <span
-                      className="w-2 h-2 rounded shrink-0 border border-white/30"
-                      style={{ backgroundColor: f.properties.color }}
-                    ></span>
-                    <span className="truncate">{f.properties.id.replace('Zone ', 'Z')}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Interactive Zone Details Drawer / Modal when a Zone is clicked */}
-      {selectedZoneInfo && (
-        <div className="absolute top-14 right-3 z-[1000] bg-white/95 backdrop-blur-md p-4 rounded-xl border border-emerald-200/90 shadow-xl text-stone-800 text-xs max-w-sm pointer-events-auto transition-all animate-in fade-in slide-in-from-top-2">
-          {/* Header: Zone ID & Name */}
-          <div className="flex items-start justify-between gap-2 pb-2 border-b border-stone-100">
-            <div>
-              <div className="flex items-center gap-2">
-                <span
-                  className="w-3 h-3 rounded-full shrink-0 shadow-2xs"
-                  style={{ backgroundColor: selectedZoneInfo.color }}
-                ></span>
-                <h4 className="font-bold text-sm text-stone-900 tracking-tight">
-                  {selectedZoneInfo.name}
-                </h4>
-              </div>
-              <p className="text-[11px] text-stone-500 mt-0.5 font-medium">
-                {selectedZoneInfo.sectorName}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSelectedZoneInfo(null)}
-              className="text-stone-400 hover:text-stone-700 p-1 rounded-md hover:bg-stone-100 transition"
-              title="Close zone details"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Illustrative Notice */}
-          <div className="my-2 px-2 py-1 bg-amber-50 border border-amber-200 rounded text-[10px] text-amber-800 font-medium">
-            Illustrative Demonstration Zone • Not an official forest boundary
-          </div>
-
-          {/* Habitat Description */}
-          <p className="text-[11px] text-stone-600 mb-2 leading-relaxed">
-            {selectedZoneInfo.habitatDescription}
-          </p>
-
-          {/* Camera Count & Online/Offline Status */}
-          <div className="grid grid-cols-4 gap-1.5 bg-stone-50 p-2 rounded-lg border border-stone-200/80 mb-2.5 text-center">
-            <div>
-              <span className="text-[10px] text-stone-400 block">Total</span>
-              <span className="font-bold text-stone-800 text-xs">{selectedZoneInfo.cameraCount}</span>
-            </div>
-            <div>
-              <span className="text-[10px] text-emerald-600 block">Online</span>
-              <span className="font-bold text-emerald-700 text-xs">{selectedZoneInfo.onlineCameras}</span>
-            </div>
-            <div>
-              <span className="text-[10px] text-rose-600 block">Offline</span>
-              <span className="font-bold text-rose-700 text-xs">{selectedZoneInfo.offlineCameras}</span>
-            </div>
-            <div>
-              <span className="text-[10px] text-orange-600 block">Alerts</span>
-              <span className="font-bold text-orange-700 text-xs">{selectedZoneInfo.alertCameras}</span>
-            </div>
-          </div>
-
-          {/* Detected Species List */}
-          <div className="mb-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 block mb-1">
-              Detected Wildlife Species
-            </span>
-            <div className="flex flex-wrap gap-1">
-              {selectedZoneInfo.detectedSpecies.map((species) => (
-                <span
-                  key={species}
-                  className="bg-emerald-50 text-emerald-900 border border-emerald-200/80 px-2 py-0.5 rounded text-[10px] font-medium"
-                >
-                  {species}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {/* Rare Sighting Alerts in this Zone */}
-          <div className="mb-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 block mb-1">
-              Rare-Sighting Alerts
-            </span>
-            {selectedZoneInfo.rareAlerts.length > 0 ? (
-              <div className="space-y-1">
-                {selectedZoneInfo.rareAlerts.map((alertText, idx) => (
-                  <div
-                    key={idx}
-                    className="p-1.5 rounded bg-orange-50 border border-orange-200/80 text-[10px] text-orange-900 flex items-start gap-1.5"
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 text-orange-600 shrink-0 mt-0.5" />
-                    <span>{alertText}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-[10px] text-stone-400 italic">No active rare-sighting alerts in this sector.</p>
-            )}
-          </div>
-
-          {/* Recent Detections in this Zone */}
-          {selectedZoneDetections.length > 0 && (
-            <div className="mb-2.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 block mb-1">
-                Recent Detections in {selectedZoneInfo.id}
-              </span>
-              <div className="space-y-1 max-h-24 overflow-y-auto">
-                {selectedZoneDetections.map((det) => (
-                  <div
-                    key={det.id}
-                    className="flex items-center justify-between p-1 rounded bg-stone-50 border border-stone-100 text-[10px]"
-                  >
-                    <span className="font-semibold text-stone-800">{det.species}</span>
-                    <span className="text-stone-400 font-mono">{det.cameraId}</span>
-                    <span className="text-emerald-700 font-semibold">{Math.round(det.confidence * 100)}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Quick Action: Filter map by this zone */}
-          <div className="pt-2 border-t border-stone-100 flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => {
-                setZoneFilter(selectedZoneInfo.id);
-                setSelectedZoneInfo(null);
-              }}
-              className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 flex items-center gap-1 transition"
-            >
-              Filter cameras by {selectedZoneInfo.id} <ArrowRight className="w-3 h-3" />
-            </button>
-            <span className="text-[10px] text-stone-400 font-mono">
-              Area: {selectedZoneInfo.areaKm2} km²
-            </span>
-          </div>
         </div>
       )}
     </div>

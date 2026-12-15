@@ -1,186 +1,137 @@
-import React, { useState } from 'react';
-import {
-  TrendingUp,
-  Info,
-  Calendar,
-  AlertTriangle,
-  Layers,
-  Sparkles,
-  Leaf,
-  Activity,
-  BarChart2,
-} from 'lucide-react';
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  Legend,
-  CartesianGrid,
-} from 'recharts';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Activity, CalendarDays, Camera, Info, Leaf, TrendingUp } from 'lucide-react';
 import { PageHeader } from '../components/common/PageHeader';
 import { StatCard } from '../components/common/StatCard';
-import { Badge } from '../components/common/Badge';
+import { fetchCameras, fetchDailyActivity, fetchDetections } from '../services/api';
+
+type ActivityRow = { date: string; total: number; [zone: string]: number | string };
+type TrendDetection = { image_url: string; species_name: string; camera_id: string; timestamp: string };
 
 export const BiodiversityTrendsPage: React.FC = () => {
-  const [selectedHorizon, setSelectedHorizon] = useState('90d');
+  const [activity, setActivity] = useState<ActivityRow[]>([]);
+  const [detections, setDetections] = useState<TrendDetection[]>([]);
+  const [cameraCount, setCameraCount] = useState(0);
+  const [horizon, setHorizon] = useState('30d');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const trendData = [
-    { week: 'W1', rawDetections: 140, effortNormalized: 160, cameraUptime: 94 },
-    { week: 'W2', rawDetections: 155, effortNormalized: 165, cameraUptime: 92 },
-    { week: 'W3', rawDetections: 120, effortNormalized: 158, cameraUptime: 75 }, // Camera outage dip
-    { week: 'W4', rawDetections: 180, effortNormalized: 182, cameraUptime: 96 },
-    { week: 'W5', rawDetections: 195, effortNormalized: 190, cameraUptime: 95 },
-    { week: 'W6', rawDetections: 210, effortNormalized: 205, cameraUptime: 97 },
-    { week: 'W7', rawDetections: 175, effortNormalized: 185, cameraUptime: 88 },
-    { week: 'W8', rawDetections: 230, effortNormalized: 220, cameraUptime: 98 },
-  ];
+  useEffect(() => {
+    Promise.all([fetchDailyActivity(), fetchDetections(), fetchCameras()])
+      .then(([dailyRows, detectionRows, cameraRows]) => {
+        setActivity(dailyRows);
+        setDetections(detectionRows.slice(0, 6));
+        setCameraCount(cameraRows.length);
+      })
+      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : 'Could not load trend data.'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const chartData = useMemo(() => {
+    const days = Number.parseInt(horizon, 10);
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - days + 1);
+    return activity
+      .filter((row) => new Date(`${row.date}T00:00:00`) >= cutoff)
+      .map((row) => ({
+        ...row,
+        label: new Date(`${row.date}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+      }));
+  }, [activity, horizon]);
+  const totalEvents = chartData.reduce((sum, row) => sum + Number(row.total || 0), 0);
+  const activeDays = chartData.filter((row) => Number(row.total) > 0).length;
+  const dailyAverage = activeDays ? (totalEvents / activeDays).toFixed(1) : '0';
+  const zones = Array.from(new Set(activity.flatMap((row) => Object.keys(row).filter((key) => key.startsWith('Zone ')))));
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Biodiversity Trends"
-        subtitle="Longitudinal species occurrence, detection effort normalization, and ecological baseline tracking"
-        tagline="Effort-Adjusted Bio-Index"
+        title="Wildlife Activity Trends"
+        subtitle="Explore daily saved detections by zone. Trends reflect observed camera activity, not population estimates."
+        tagline="Field Activity"
       />
 
-      {/* Critical Scientific Note on Observational Effort */}
-      <div className="bg-amber-50/70 border border-amber-200 p-4 rounded-xl text-xs text-amber-900 flex items-start gap-3">
-        <Info className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-        <div>
-          <span className="font-semibold block mb-0.5">Ecological Data Integrity Notice:</span>
-          Raw detection counts are correlated with camera uptime and trap-nights. WildWatch normalizes raw sightings against active sensor hours to prevent false population decline conclusions during hardware outages (e.g. Week 3 dip was a 75% uptime artifact, not an animal decline).
-        </div>
+      {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard title="Events in period" value={totalEvents} subtitle={`Last ${horizon.replace('d', ' days')}`} icon={Activity} />
+        <StatCard title="Average per active day" value={dailyAverage} subtitle={`${activeDays} active days`} icon={TrendingUp} iconBgColor="bg-teal-50" iconColor="text-teal-700" />
+        <StatCard title="Cameras reporting" value={cameraCount} subtitle="Current inventory" icon={Camera} iconBgColor="bg-sky-50" iconColor="text-sky-700" />
+        <StatCard title="Days with records" value={activity.length} subtitle="Across available history" icon={CalendarDays} iconBgColor="bg-amber-50" iconColor="text-amber-700" />
       </div>
 
-      {/* Trend KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Trap-Nights Logged"
-          value="7,560"
-          subtitle="Cumulative effort"
-          trend={{ value: "+840 this cycle", isPositive: true }}
-          icon={Activity}
-        />
-        <StatCard
-          title="Relative Abundance Index"
-          value="2.84"
-          subtitle="Captures per 100 trap-nights"
-          trend={{ value: "+4.2% baseline", isPositive: true }}
-          icon={TrendingUp}
-        />
-        <StatCard
-          title="Shannon Diversity Index"
-          value="1.92"
-          subtitle="High species evenness"
-          trend={{ value: "Stable (±0.05)", isNeutral: true }}
-          icon={Leaf}
-        />
-        <StatCard
-          title="Detected Anomalies"
-          value="2"
-          subtitle="1 effort artifact, 1 corridor surge"
-          trend={{ value: "Triage complete", isPositive: true }}
-          icon={AlertTriangle}
-          iconBgColor="bg-amber-50"
-          iconColor="text-amber-700"
-        />
-      </div>
-
-      {/* Primary Effort-Normalized Trend Chart */}
-      <div className="bg-white rounded-xl border border-stone-200/80 shadow-xs p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold text-stone-900">
-              Raw Detections vs. Effort-Normalized Sightings
-            </h3>
-            <p className="text-xs text-stone-400">
-              Accounting for active camera uptime and weather variance across 8 recording weeks
-            </p>
+            <h2 className="text-base font-semibold text-stone-900">Daily wildlife detections</h2>
+            <p className="mt-1 text-sm text-stone-500">Daily event totals and distribution across monitored zones.</p>
           </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-stone-400">Window:</span>
-            <select
-              value={selectedHorizon}
-              onChange={(e) => setSelectedHorizon(e.target.value)}
-              className="text-xs bg-stone-50 border border-stone-200 rounded-lg px-2.5 py-1 text-stone-700 font-medium"
-            >
-              <option value="30d">Last 30 Days</option>
-              <option value="90d">Last 8 Weeks (Quarterly)</option>
-              <option value="1y">Annual Cycle</option>
+          <label className="text-xs font-medium text-stone-500">
+            Time period
+            <select value={horizon} onChange={(event) => setHorizon(event.target.value)} className="ml-2 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm text-stone-700">
+              <option value="7d">Last 7 days</option>
+              <option value="30d">Last 30 days</option>
+              <option value="90d">Last 90 days</option>
+              <option value="365d">Last year</option>
             </select>
-          </div>
+          </label>
         </div>
+        <div className="h-[340px]">
+          {chartData.length ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData} margin={{ top: 12, right: 12, left: -14, bottom: 8 }}>
+                <defs>
+                  <linearGradient id="activityTotal" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#047857" stopOpacity={0.26} />
+                    <stop offset="95%" stopColor="#047857" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#edf1ed" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#78716c' }} minTickGap={20} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#78716c' }} />
+                <Tooltip />
+                <Legend />
+                <Area type="monotone" dataKey="total" name="All zones" stroke="#047857" strokeWidth={2.5} fill="url(#activityTotal)" />
+                {zones.map((zone, index) => (
+                  <Area key={zone} type="monotone" dataKey={zone} name={zone} stroke={['#0f766e', '#d97706', '#2563eb', '#7c3aed'][index % 4]} fillOpacity={0} strokeWidth={1.5} />
+                ))}
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-stone-300 bg-stone-50 text-center">
+              <Leaf className="h-8 w-8 text-stone-400" />
+              <p className="mt-3 text-sm font-semibold text-stone-700">{loading ? 'Loading activity…' : 'No detections in this time window'}</p>
+              <p className="mt-1 text-xs text-stone-500">Process camera-trap videos to create records for analysis.</p>
+            </div>
+          )}
+        </div>
+        <div className="mt-3 flex items-start gap-2 rounded-xl bg-sky-50 px-3 py-2.5 text-xs leading-5 text-sky-900">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>Counts are based on saved detections. No uptime-normalized abundance or population estimates are inferred.</span>
+        </div>
+      </section>
 
-        <div className="h-72 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={trendData} margin={{ top: 10, right: 20, left: -10, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="week" tick={{ fontSize: 11, fill: '#64748b' }} />
-              <YAxis tick={{ fontSize: 11, fill: '#64748b' }} />
-              <Tooltip
-                contentStyle={{ borderRadius: '8px', fontSize: '11px', border: '1px solid #cbd5e1' }}
-              />
-              <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
-              <Line
-                type="monotone"
-                dataKey="rawDetections"
-                name="Raw Detections (Count)"
-                stroke="#94a3b8"
-                strokeWidth={2}
-                strokeDasharray="4 4"
-              />
-              <Line
-                type="monotone"
-                dataKey="effortNormalized"
-                name="Effort-Normalized Index"
-                stroke="#10b981"
-                strokeWidth={2.5}
-                dot={{ r: 4, fill: '#10b981' }}
-              />
-              <Line
-                type="monotone"
-                dataKey="cameraUptime"
-                name="Sensor Uptime (%)"
-                stroke="#3b82f6"
-                strokeWidth={1.5}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+      <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+        <div className="mb-4">
+          <h2 className="text-base font-semibold text-stone-900">Recent field evidence</h2>
+          <p className="mt-1 text-sm text-stone-500">Latest saved images linked to detection records.</p>
         </div>
-      </div>
-
-      {/* Anomaly & Seasonal Breakdown Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div className="bg-white rounded-xl border border-stone-200/80 p-5 shadow-xs">
-          <h4 className="text-xs font-bold text-stone-900 uppercase tracking-wider mb-2">
-            Seasonal Migration Footprints
-          </h4>
-          <p className="text-xs text-stone-600 leading-relaxed">
-            During pre-monsoon dry intervals, herbivore presence converges heavily towards Zone B (Waterhole). Post-monsoon vegetation regeneration triggers dispersal into Zone A (North Ridge) and Zone D (Valley).
-          </p>
-          <div className="mt-3 pt-3 border-t border-stone-100 flex items-center justify-between text-xs text-stone-500">
-            <span>Current Season: <strong>Post-Monsoon Transition</strong></span>
-            <span className="text-emerald-700 font-semibold">Normal Activity</span>
+        {detections.length ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {detections.map((detection) => (
+              <article key={`${detection.camera_id}-${detection.timestamp}`} className="overflow-hidden rounded-xl border border-stone-200">
+                <img src={detection.image_url} alt={detection.species_name} className="aspect-[4/3] w-full object-cover" />
+                <div className="p-2">
+                  <div className="truncate text-xs font-semibold text-stone-800">{detection.species_name}</div>
+                  <div className="mt-0.5 truncate text-[10px] text-stone-500">{detection.camera_id} · {new Date(detection.timestamp).toLocaleDateString()}</div>
+                </div>
+              </article>
+            ))}
           </div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-stone-200/80 p-5 shadow-xs">
-          <h4 className="text-xs font-bold text-stone-900 uppercase tracking-wider mb-2">
-            Data Quality & Sensor Health Confidence
-          </h4>
-          <p className="text-xs text-stone-600 leading-relaxed">
-            Overall fleet reporting confidence is rated at <strong>91.4%</strong>. No systematic detection drop observed once 12 offline units in Zone D are normalized against historic trap grids.
-          </p>
-          <div className="mt-3 pt-3 border-t border-stone-100 flex items-center justify-between text-xs text-stone-500">
-            <span>Model Version: <strong>YOLOv8-WildWatch-v1.2</strong></span>
-            <span className="text-emerald-700 font-semibold">Calibrated</span>
-          </div>
-        </div>
-      </div>
+        ) : (
+          <p className="rounded-xl bg-stone-50 p-6 text-center text-sm text-stone-500">No evidence images are available yet.</p>
+        )}
+      </section>
     </div>
   );
 };
