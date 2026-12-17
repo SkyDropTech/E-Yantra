@@ -1,6 +1,7 @@
 import datetime
 import math
 from sqlalchemy.orm import Session
+from app.core.auth import hash_password
 from app.models import (
     Zone,
     Camera,
@@ -8,6 +9,7 @@ from app.models import (
     Detection,
     Alert,
     ModelVersion,
+    User,
 )
 
 def seed_database(db: Session):
@@ -185,5 +187,23 @@ def seed_database(db: Session):
             weights_path="models/yolov8n.pt",
             confidence_floor=0.70,
             is_active=True
+        ))
+        db.commit()
+
+    # 7. Seed Default Ranger Accounts
+    if db.query(User).count() == 0:
+        db.add(User(
+            id="usr-admin",
+            email="admin@wildwatch.org",
+            full_name="Forest Authority Admin",
+            role="admin",
+            hashed_password=hash_password("ranger123"),
+        ))
+        db.add(User(
+            id="usr-ranger",
+            email="ranger@wildwatch.org",
+            full_name="Field Ranger Unit",
+            role="ranger",
+            hashed_password=hash_password("ranger123"),
         ))
         db.commit()

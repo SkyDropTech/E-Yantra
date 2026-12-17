@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Camera as CameraIcon,
   Search,
@@ -25,15 +25,45 @@ import { CAMERAS_108 } from '../data/mockData';
 import type { Camera } from '../types';
 import { WildWatchMap } from '../components/map/WildWatchMap';
 import { FOREST_ZONES_GEOJSON } from '../data/forestZonesGeoJSON';
+import { fetchCameras, updateCameraStatus } from '../services/api';
 
 export const CameraNetworkPage: React.FC = () => {
+  const [camerasList, setCamerasList] = useState<Camera[]>(CAMERAS_108);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [zoneFilter, setZoneFilter] = useState('all');
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
   const [viewLayout, setViewLayout] = useState<'both' | 'map' | 'table'>('both');
 
-  const filtered = CAMERAS_108.filter((c) => {
+  useEffect(() => {
+    fetchCameras()
+      .then((rows) => {
+        if (!Array.isArray(rows) || rows.length === 0) return;
+        const statusById = new Map<string, { status: Camera['status']; battery: number }>();
+        rows.forEach((r: any) => {
+          statusById.set(r.id, { status: r.status, battery: r.battery_percentage });
+        });
+        setCamerasList((prev) =>
+          prev.map((cam) => {
+            const match = statusById.get(cam.id);
+            return match ? { ...cam, status: match.status, batteryPercentage: match.battery } : cam;
+          })
+        );
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleCameraStatusChange = async (camId: string, nextStatus: 'online' | 'offline' | 'maintenance') => {
+    setCamerasList((prev) => prev.map((c) => (c.id === camId ? { ...c, status: nextStatus } : c)));
+    setSelectedCamera((prev) => (prev && prev.id === camId ? { ...prev, status: nextStatus } : prev));
+    try {
+      await updateCameraStatus(camId, nextStatus);
+    } catch {
+      // Offline or auth prompt triggered by api.ts
+    }
+  };
+
+  const filtered = camerasList.filter((c) => {
     const matchesSearch =
       c.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
       c.location.name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -46,7 +76,9 @@ export const CameraNetworkPage: React.FC = () => {
     return matchesSearch && matchesStatus && matchesZone;
   });
 
-  const alertCamerasCount = CAMERAS_108.filter((c) => c.hasAlert).length;
+  const alertCamerasCount = camerasList.filter((c) => c.hasAlert).length;
+  const onlineCamerasCount = camerasList.filter((c) => c.status === 'online').length;
+  const offlineOrMaintCount = camerasList.length - onlineCamerasCount;
 
   return (
     <div className="space-y-6">
@@ -81,8 +113,8 @@ export const CameraNetworkPage: React.FC = () => {
         />
         <StatCard
           title="Online & Transmitting"
-          value="92"
-          subtitle="85% Operational rate"
+          value={String(onlineCamerasCount)}
+          subtitle={`${Math.round((onlineCamerasCount / Math.max(1, camerasList.length)) * 100)}% Operational rate`}
           trend={{ value: "Stable", isPositive: true }}
           icon={CheckCircle2}
           iconBgColor="bg-emerald-50"
@@ -99,8 +131,8 @@ export const CameraNetworkPage: React.FC = () => {
         />
         <StatCard
           title="Field Maintenance"
-          value="16"
-          subtitle="12 Offline • 4 Servicing"
+          value={String(offlineOrMaintCount)}
+          subtitle="Offline & Servicing"
           icon={Wrench}
           iconBgColor="bg-stone-100"
           iconColor="text-stone-700"
@@ -156,6 +188,22 @@ export const CameraNetworkPage: React.FC = () => {
               Targeted:{' '}
               <strong className="font-bold">{selectedCamera.id}</strong> ({selectedCamera.zoneName})
             </span>
+            <div className="flex items-center gap-1 ml-1 border-l border-emerald-200 pl-2">
+              {(['online', 'maintenance', 'offline'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => handleCameraStatusChange(selectedCamera.id, st)}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize transition ${
+                    selectedCamera.status === st
+                      ? 'bg-emerald-700 text-white'
+                      : 'bg-white text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
             <button
               onClick={() => setSelectedCamera(null)}
               className="text-emerald-700 hover:text-emerald-900 ml-1 p-0.5 rounded"

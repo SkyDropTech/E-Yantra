@@ -33,6 +33,13 @@ import {
 } from 'lucide-react';
 import { fetchGbifTaxonomy, type GbifSpeciesTaxonomy } from '../services/gbifService';
 import {
+  createDetection,
+  detectImageWithYolo,
+  detectVideoWithYolo,
+  detectWithBackendGemini,
+  updateDetectionVerification,
+} from '../services/api';
+import {
   computeAnimalMotionTrack,
   computeVideoTemporalBoxes,
   generateDefaultVideoTracks,
@@ -322,12 +329,14 @@ export const DetectionsPage: React.FC = () => {
 
   // Toggle Human Verification
   const toggleVerification = (id: string) => {
+    const nextVal = !detectionsList.find((d) => d.id === id)?.isVerified;
     setDetectionsList((prev) =>
       prev.map((d) => (d.id === id ? { ...d, isVerified: !d.isVerified } : d))
     );
     setSelectedDetection((prev) =>
       prev.id === id ? { ...prev, isVerified: !prev.isVerified } : prev
     );
+    updateDetectionVerification(id, nextVal).catch(() => {});
     showToast('Observation verification status updated!');
   };
 
@@ -975,11 +984,73 @@ Crucial rules:
       setLiveTrackedBox(shots[0].baseBox);
       setVideoCurrentTime(0);
       opticalTrackerRef.current.reset();
+
+      // 0. Real-Time Multi-Animal Video Timeline Analysis (YOLOv8 across full video)
+      try {
+        let videoBlob: Blob | null = rawFile || null;
+        if (!videoBlob && mediaUrl) {
+          const fetchedVid = await fetch(mediaUrl);
+          if (fetchedVid.ok) videoBlob = await fetchedVid.blob();
+        }
+        if (videoBlob) {
+          const yoloVideoData = await detectVideoWithYolo(videoBlob, mediaName);
+          if (yoloVideoData.status === 'success' && yoloVideoData.shots && yoloVideoData.shots.length > 0) {
+            const backendShots: AnimalDetectionShot[] = yoloVideoData.shots;
+            setAnimalShots(backendShots);
+            animalShotsRef.current = backendShots;
+            setActiveShot(backendShots[0]);
+            activeShotRef.current = backendShots[0];
+            setLiveTrackedBox(backendShots[0].baseBox);
+            if (yoloVideoData.duration) setVideoDuration(yoloVideoData.duration);
+            setAnalysisResult({
+              species: yoloVideoData.species,
+              scientificName: yoloVideoData.scientificName,
+              commonName: yoloVideoData.commonName,
+              confidence: yoloVideoData.confidence,
+              count: yoloVideoData.count,
+              behaviour: yoloVideoData.behaviour,
+              rarity: yoloVideoData.rarity,
+              detectedObjects: yoloVideoData.detectedObjects,
+            });
+            setIsAnalyzing(false);
+            showToast(
+              `YOLOv8 AI detected ${yoloVideoData.totalShots} video segment${yoloVideoData.totalShots > 1 ? 's' : ''}: ${yoloVideoData.commonName}!`
+            );
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Video timeline YOLO fallback:', err);
+      }
     }
 
     const activeKey = apiKey || envGeminiKey;
 
-    // 1. If Gemini Vision Token is present, run zero-shot biological taxonomy vision
+    // 1. Run Gemini Vision (via backend proxy or user-provided key) for images or video fallback
+    try {
+      let imageBlobForProxy: Blob | null = rawFile && !isVideoFile ? rawFile : null;
+      if (!imageBlobForProxy && !isVideoFile && mediaUrl) {
+        const fetched = await fetch(mediaUrl);
+        if (fetched.ok) imageBlobForProxy = await fetched.blob();
+      }
+      if (imageBlobForProxy) {
+        const proxyResult = await detectWithBackendGemini(
+          imageBlobForProxy,
+          mediaName,
+          localStorage.getItem('wildwatch_gemini_api_key') || undefined
+        );
+        if (proxyResult && proxyResult.status === 'success' && proxyResult.detectedObjects?.length > 0) {
+          setAnalysisResult(proxyResult);
+          setIsAnalyzing(false);
+          showToast(`Vision AI detected ${proxyResult.count} animal${proxyResult.count > 1 ? 's' : ''}: ${proxyResult.species}!`);
+          return;
+        }
+      }
+    } catch {
+      // Fall through to client Gemini or local YOLOv8
+    }
+
+    // 1b. Direct browser Gemini fallback if a user explicitly entered an override key
     if (activeKey) {
       try {
         let base64Data = '';
@@ -1120,17 +1191,8 @@ Crucial rules:
       }
 
       if (imageBlob) {
-        const formData = new FormData();
-        formData.append('file', imageBlob, rawFile ? rawFile.name : 'frame.jpg');
-
-        const yoloResp = await fetch('http://localhost:8000/api/v1/detections/ai-detect', {
-          method: 'POST',
-          body: formData,
-        });
-
-        if (yoloResp.ok) {
-          const yoloData = await yoloResp.json();
-          if (yoloData.status === 'success' && yoloData.detectedObjects && yoloData.detectedObjects.length > 0) {
+        const yoloData = await detectImageWithYolo(imageBlob, rawFile ? rawFile.name : 'frame.jpg');
+        if (yoloData.status === 'success' && yoloData.detectedObjects && yoloData.detectedObjects.length > 0) {
             setAnalysisResult({
               species: yoloData.species,
               scientificName: yoloData.scientificName,
@@ -1175,7 +1237,6 @@ Crucial rules:
             showToast(`YOLOv8 AI detected ${yoloData.count} animal${yoloData.count > 1 ? 's' : ''}: ${yoloData.species}!`);
             return;
           }
-        }
       }
     } catch (err) {
       console.warn('Local YOLOv8 AI detection attempt fallback:', err);
@@ -1223,6 +1284,23 @@ Crucial rules:
     setDetectionsList((prev) => [newDetection, ...prev]);
     setSelectedDetection(newDetection);
     setIsUploadModalOpen(false);
+    const primaryBox = analysisResult.detectedObjects[0]?.boundingBox;
+    createDetection({
+      species_name: analysisResult.species,
+      scientific_name: analysisResult.scientificName,
+      rarity: analysisResult.rarity,
+      camera_id: 'CAM-001',
+      zone_id: 'Zone A',
+      confidence: analysisResult.confidence,
+      count: analysisResult.count,
+      behaviour: analysisResult.behaviour,
+      bbox_x: primaryBox?.x,
+      bbox_y: primaryBox?.y,
+      bbox_w: primaryBox?.width,
+      bbox_h: primaryBox?.height,
+      is_verified: true,
+      image_url: uploadedFile.isVideo ? '/images/animals/bengal_tiger.jpg' : uploadedFile.url,
+    }).catch(() => {});
     showToast(`Added ${analysisResult.species} detection to observation database!`);
   };
 
@@ -2098,7 +2176,14 @@ Crucial rules:
                               lower.includes('1 frame') ||
                               lower.includes('all 10');
 
-                            if (isCountdown) {
+                            const hasTimelineShots =
+                              animalShotsRef.current.length > 0 &&
+                              animalShotsRef.current.some((s) => s.id.startsWith('yolo-shot-') || s.id.startsWith('gemini-shot-'));
+
+                            if (hasTimelineShots) {
+                              // Keep real multi-animal timeline shots detected by backend AI
+                              return;
+                            } else if (isCountdown) {
                               const shots = generate10AnimalVideoSequence(dur, uploadedFile.name);
                               setAnimalShots(shots);
                               animalShotsRef.current = shots;
@@ -2186,7 +2271,7 @@ Crucial rules:
                             });
                           }
 
-                          // Sequential Video (e.g. 10 animal countdown):
+                          // Sequential Video (and multi-object simultaneous boxes within the active shot):
                           const currentShot =
                             activeShot ||
                             animalShots.find((s) => videoCurrentTime >= s.startTime && videoCurrentTime < s.endTime) ||
@@ -2194,48 +2279,76 @@ Crucial rules:
                           if (!currentShot) return null;
                           const box = liveTrackedBox || currentShot.baseBox;
                           const styles = getVideoThemeStyles(currentShot.colorTheme);
+                          const secondaryObjs =
+                            currentShot.detectedObjects && currentShot.detectedObjects.length > 1
+                              ? currentShot.detectedObjects.slice(1)
+                              : [];
 
                           return (
-                            <div
-                              key={currentShot.id}
-                              className={`absolute border-2 ${styles.border} rounded-sm pointer-events-none transition-all duration-75 ease-out`}
-                              style={{
-                                left: `${box.x * 100}%`,
-                                top: `${box.y * 100}%`,
-                                width: `${box.width * 100}%`,
-                                height: `${box.height * 100}%`,
-                              }}
-                            >
-                              {/* HUD Reticle Corners */}
-                              <div className={`absolute -top-1.5 -left-1.5 w-3 h-3 border-t-2 border-l-2 ${styles.reticle}`} />
-                              <div className={`absolute -top-1.5 -right-1.5 w-3 h-3 border-t-2 border-r-2 ${styles.reticle}`} />
-                              <div className={`absolute -bottom-1.5 -left-1.5 w-3 h-3 border-b-2 border-l-2 ${styles.reticle}`} />
-                              <div className={`absolute -bottom-1.5 -right-1.5 w-3 h-3 border-b-2 border-r-2 ${styles.reticle}`} />
-
-                              {/* Dynamic Species Badge & Motion Telemetry */}
-                              <span
-                                className={`absolute -top-7 left-0 ${styles.badge} font-mono text-[9.5px] font-bold px-2 py-0.5 rounded shadow whitespace-nowrap flex items-center gap-1.5 border z-20`}
+                            <>
+                              <div
+                                key={currentShot.id}
+                                className={`absolute border-2 ${styles.border} rounded-sm pointer-events-none transition-all duration-75 ease-out`}
+                                style={{
+                                  left: `${box.x * 100}%`,
+                                  top: `${box.y * 100}%`,
+                                  width: `${box.width * 100}%`,
+                                  height: `${box.height * 100}%`,
+                                }}
                               >
+                                {/* HUD Reticle Corners */}
+                                <div className={`absolute -top-1.5 -left-1.5 w-3 h-3 border-t-2 border-l-2 ${styles.reticle}`} />
+                                <div className={`absolute -top-1.5 -right-1.5 w-3 h-3 border-t-2 border-r-2 ${styles.reticle}`} />
+                                <div className={`absolute -bottom-1.5 -left-1.5 w-3 h-3 border-b-2 border-l-2 ${styles.reticle}`} />
+                                <div className={`absolute -bottom-1.5 -right-1.5 w-3 h-3 border-b-2 border-r-2 ${styles.reticle}`} />
+
+                                {/* Dynamic Species Badge & Motion Telemetry */}
                                 <span
-                                  className={`w-2 h-2 rounded-full ${styles.pulse} ${
-                                    isAnimalMoving ? 'animate-pulse' : ''
-                                  }`}
-                                />
-                                <span className="font-extrabold">{currentShot.label}</span>
-                                <span className="opacity-80 font-normal">
-                                  ({(currentShot.confidence * 100).toFixed(0)}%)
-                                </span>
-                                <span
-                                  className={`text-[8.5px] px-1 py-0.2 rounded font-semibold ${
-                                    isAnimalMoving
-                                      ? 'bg-black/70 text-emerald-300'
-                                      : 'bg-black/60 text-stone-300'
-                                  }`}
+                                  className={`absolute -top-7 left-0 ${styles.badge} font-mono text-[9.5px] font-bold px-2 py-0.5 rounded shadow whitespace-nowrap flex items-center gap-1.5 border z-20`}
                                 >
-                                  {isAnimalMoving ? `Moving: ${opticalVelocity} m/s` : 'Stationary'}
+                                  <span
+                                    className={`w-2 h-2 rounded-full ${styles.pulse} ${
+                                      isAnimalMoving ? 'animate-pulse' : ''
+                                    }`}
+                                  />
+                                  <span className="font-extrabold">{currentShot.label}</span>
+                                  <span className="opacity-80 font-normal">
+                                    ({(currentShot.confidence * 100).toFixed(0)}%)
+                                  </span>
+                                  <span
+                                    className={`text-[8.5px] px-1 py-0.2 rounded font-semibold ${
+                                      isAnimalMoving
+                                        ? 'bg-black/70 text-emerald-300'
+                                        : 'bg-black/60 text-stone-300'
+                                    }`}
+                                  >
+                                    {isAnimalMoving ? `Moving: ${opticalVelocity} m/s` : 'Stationary'}
+                                  </span>
                                 </span>
-                              </span>
-                            </div>
+                              </div>
+                              {secondaryObjs.map((secObj, idx) => {
+                                const secTheme = (['amber', 'cyan', 'purple', 'rose', 'emerald'] as const)[idx % 5];
+                                const secStyles = getVideoThemeStyles(secTheme);
+                                return (
+                                  <div
+                                    key={`${currentShot.id}-sec-${secObj.id}-${idx}`}
+                                    className={`absolute border-2 ${secStyles.border} rounded-sm pointer-events-none transition-all duration-150 ease-out`}
+                                    style={{
+                                      left: `${secObj.boundingBox.x * 100}%`,
+                                      top: `${secObj.boundingBox.y * 100}%`,
+                                      width: `${secObj.boundingBox.width * 100}%`,
+                                      height: `${secObj.boundingBox.height * 100}%`,
+                                    }}
+                                  >
+                                    <span
+                                      className={`absolute -top-5 left-0 ${secStyles.badge} font-mono text-[8.5px] font-bold px-1.5 py-0.5 rounded shadow whitespace-nowrap border z-20`}
+                                    >
+                                      {secObj.label} ({(secObj.confidence * 100).toFixed(0)}%)
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </>
                           );
                         })()
                       ) : (

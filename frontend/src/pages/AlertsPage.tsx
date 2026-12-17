@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Bell,
   AlertTriangle,
@@ -14,6 +14,7 @@ import { PageHeader } from '../components/common/PageHeader';
 import { Badge } from '../components/common/Badge';
 import { PRIORITY_ALERTS } from '../data/mockData';
 import type { AlertItem } from '../types';
+import { fetchAlerts, updateAlertStatus } from '../services/api';
 
 export const AlertsPage: React.FC = () => {
   const [alerts, setAlerts] = useState<AlertItem[]>([
@@ -45,16 +46,44 @@ export const AlertsPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'resolved'>('all');
 
+  useEffect(() => {
+    fetchAlerts()
+      .then((rows) => {
+        if (!Array.isArray(rows) || rows.length === 0) return;
+        setAlerts((prev) => {
+          const map = new Map<string, AlertItem>(prev.map((a) => [a.id, a]));
+          rows.forEach((r: any) => {
+            map.set(r.id, {
+              id: r.id,
+              title: r.title,
+              type: r.alert_type || 'wildlife',
+              severity: r.severity || 'medium',
+              timestamp: r.created_at ? new Date(r.created_at).toLocaleString() : 'Recent',
+              zone: r.zone_id || 'Zone A',
+              cameraId: r.camera_id || undefined,
+              description: r.description,
+              evidence: r.evidence || '',
+              status: r.status || 'pending',
+            });
+          });
+          return Array.from(map.values());
+        });
+      })
+      .catch(() => {});
+  }, []);
+
   const handleAcknowledge = (id: string) => {
     setAlerts((prev) =>
       prev.map((a) => (a.id === id ? { ...a, status: 'acknowledged' } : a))
     );
+    updateAlertStatus(id, 'acknowledged').catch(() => {});
   };
 
   const handleResolve = (id: string) => {
     setAlerts((prev) =>
       prev.map((a) => (a.id === id ? { ...a, status: 'resolved' } : a))
     );
+    updateAlertStatus(id, 'resolved').catch(() => {});
   };
 
   const filteredAlerts = alerts.filter((a) => {

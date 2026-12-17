@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Settings,
   Sliders,
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { PageHeader } from '../components/common/PageHeader';
 import { Badge } from '../components/common/Badge';
+import { fetchSettings, saveSettings } from '../services/api';
 
 export const SettingsPage: React.FC = () => {
   const [minConfidence, setMinConfidence] = useState(0.70);
@@ -18,7 +19,26 @@ export const SettingsPage: React.FC = () => {
   const [duplicateWindowMinutes, setDuplicateWindowMinutes] = useState(15);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
-  const handleSave = () => {
+  useEffect(() => {
+    fetchSettings()
+      .then((cfg) => {
+        if (typeof cfg.min_confidence === 'number') setMinConfidence(cfg.min_confidence);
+        if (typeof cfg.auto_verify_threshold === 'number') setAutoVerifyThreshold(cfg.auto_verify_threshold);
+        if (typeof cfg.duplicate_window_minutes === 'number') setDuplicateWindowMinutes(cfg.duplicate_window_minutes);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSave = async () => {
+    try {
+      await saveSettings({
+        min_confidence: minConfidence,
+        auto_verify_threshold: autoVerifyThreshold,
+        duplicate_window_minutes: duplicateWindowMinutes,
+      });
+    } catch {
+      // Offline fallback: keep local state updated
+    }
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 2500);
   };

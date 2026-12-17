@@ -21,6 +21,15 @@ export interface AnimalDetectionShot {
   colorTheme: 'emerald' | 'amber' | 'cyan' | 'purple' | 'rose';
   habitatNote: string;
   speedMetric?: string;
+  detectedObjects?: Array<{
+    id: string;
+    species: string;
+    scientificName: string;
+    label: string;
+    confidence: number;
+    trackId?: number;
+    boundingBox: BoundingBox;
+  }>;
 }
 
 export interface FrameAnalysisResult {

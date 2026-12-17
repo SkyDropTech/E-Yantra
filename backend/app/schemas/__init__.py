@@ -76,8 +76,22 @@ class DetectionBase(BaseModel):
     bbox_w: Optional[float] = None
     bbox_h: Optional[float] = None
 
-class DetectionCreate(DetectionBase):
-    image_url: str
+class DetectionCreate(BaseModel):
+    species_id: Optional[str] = None
+    species_name: Optional[str] = None
+    scientific_name: Optional[str] = None
+    rarity: Optional[str] = "Observed"
+    camera_id: str = "CAM-001"
+    zone_id: str = "Zone A"
+    confidence: float = 0.90
+    count: int = 1
+    behaviour: str = "Walking"
+    bbox_x: Optional[float] = None
+    bbox_y: Optional[float] = None
+    bbox_w: Optional[float] = None
+    bbox_h: Optional[float] = None
+    is_verified: Optional[bool] = None
+    image_url: str = "/images/animals/bengal_tiger.jpg"
     timestamp: Optional[datetime.datetime] = None
 
 class DetectionResponse(BaseModel):
@@ -140,3 +154,16 @@ class DashboardSummaryResponse(BaseModel):
     telemetry: TelemetryResponse
     species_distribution: List[dict]
     zone_detections: List[dict]
+
+
+class SystemSettingsResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    min_confidence: float = 0.70
+    auto_verify_threshold: float = 0.90
+    duplicate_window_minutes: int = 15
+
+
+class SystemSettingsUpdate(BaseModel):
+    min_confidence: float = Field(ge=0.5, le=0.85)
+    auto_verify_threshold: float = Field(ge=0.8, le=0.98)
+    duplicate_window_minutes: int = Field(ge=5, le=60)

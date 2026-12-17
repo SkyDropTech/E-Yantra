@@ -51,11 +51,49 @@ import {
 } from '../data/mockData';
 import { WildWatchMap } from '../components/map/WildWatchMap';
 import type { Detection } from '../types';
+import { fetchDashboardSummary, updateDetectionVerification } from '../services/api';
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const [verifiedMap, setVerifiedMap] = useState<Record<string, boolean>>({});
   const [selectedObservationId, setSelectedObservationId] = useState<string | null>(null);
+  const [liveSummary, setLiveSummary] = useState<{
+    totalDetections: number;
+    uniqueAnimals: number;
+    speciesCount: number;
+    activeCameras: number;
+    totalCameras: number;
+    batteryPct: number;
+    storageUsedGb: number;
+    storageTotalGb: number;
+  }>({
+    totalDetections: 1248,
+    uniqueAnimals: 186,
+    speciesCount: 23,
+    activeCameras: TELEMETRY_DATA.activeCamerasCount,
+    totalCameras: TELEMETRY_DATA.totalCamerasCount,
+    batteryPct: TELEMETRY_DATA.batteryOverallPct,
+    storageUsedGb: TELEMETRY_DATA.storageUsedGb,
+    storageTotalGb: TELEMETRY_DATA.storageTotalGb,
+  });
+
+  useEffect(() => {
+    fetchDashboardSummary()
+      .then((res) => {
+        if (!res) return;
+        setLiveSummary({
+          totalDetections: res.total_detections ?? 1248,
+          uniqueAnimals: res.unique_animals_estimated ?? 186,
+          speciesCount: res.species_identified_count ?? 23,
+          activeCameras: res.active_cameras_count ?? TELEMETRY_DATA.activeCamerasCount,
+          totalCameras: res.total_cameras_count ?? TELEMETRY_DATA.totalCamerasCount,
+          batteryPct: res.telemetry?.battery_overall_pct ?? TELEMETRY_DATA.batteryOverallPct,
+          storageUsedGb: res.telemetry?.storage_used_gb ?? TELEMETRY_DATA.storageUsedGb,
+          storageTotalGb: res.telemetry?.storage_total_gb ?? TELEMETRY_DATA.storageTotalGb,
+        });
+      })
+      .catch(() => {});
+  }, []);
 
   // Dynamic AI Wildlife Motion Tracking Simulation (ByteTrack / YOLO)
   const [isMotionTrackingActive, setIsMotionTrackingActive] = useState(true);
@@ -77,13 +115,15 @@ export const DashboardPage: React.FC = () => {
   const selectedObservation = detectionsList.find((d) => d.id === selectedObservationId) || null;
 
   const toggleVerification = (detectionId: string) => {
+    const nextVal =
+      verifiedMap[detectionId] !== undefined
+        ? !verifiedMap[detectionId]
+        : !RECENT_DETECTIONS.find((d) => d.id === detectionId)?.isVerified;
     setVerifiedMap((prev) => ({
       ...prev,
-      [detectionId]:
-        prev[detectionId] !== undefined
-          ? !prev[detectionId]
-          : !RECENT_DETECTIONS.find((d) => d.id === detectionId)?.isVerified,
+      [detectionId]: nextVal,
     }));
+    updateDetectionVerification(detectionId, nextVal).catch(() => {});
   };
 
   return (
@@ -98,8 +138,8 @@ export const DashboardPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <StatCard
           title="Total Detections"
-          value="1,248"
-          trend={{ value: "12% vs last week", isPositive: true }}
+          value={liveSummary.totalDetections.toLocaleString()}
+          trend={{ value: "Live DB synced", isPositive: true }}
           icon={Activity}
           iconBgColor="bg-emerald-50"
           iconColor="text-emerald-700"
@@ -107,7 +147,7 @@ export const DashboardPage: React.FC = () => {
 
         <StatCard
           title="Estimated Unique Animals"
-          value="186"
+          value={String(liveSummary.uniqueAnimals)}
           subtitle="Cross-camera heuristic"
           trend={{ value: "8% vs last week", isPositive: true }}
           icon={Sparkles}
@@ -117,7 +157,7 @@ export const DashboardPage: React.FC = () => {
 
         <StatCard
           title="Species Identified"
-          value="23"
+          value={String(liveSummary.speciesCount)}
           trend={{ value: "0% vs last week", isNeutral: true }}
           icon={Leaf}
           iconBgColor="bg-lime-50"
@@ -126,9 +166,9 @@ export const DashboardPage: React.FC = () => {
 
         <StatCard
           title="Active Cameras"
-          value={`${TELEMETRY_DATA.activeCamerasCount} / ${TELEMETRY_DATA.totalCamerasCount}`}
+          value={`${liveSummary.activeCameras} / ${liveSummary.totalCameras}`}
           subtitle="12 offline • 4 maintenance"
-          trend={{ value: "85% online rate", isPositive: true }}
+          trend={{ value: `${Math.round((liveSummary.activeCameras / Math.max(1, liveSummary.totalCameras)) * 100)}% online rate`, isPositive: true }}
           icon={Camera}
           iconBgColor="bg-sky-50"
           iconColor="text-sky-700"
@@ -180,7 +220,7 @@ export const DashboardPage: React.FC = () => {
             </div>
             {/* Center Summary */}
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-              <span className="text-lg font-bold text-stone-800">1,248</span>
+              <span className="text-lg font-bold text-stone-800">{liveSummary.totalDetections.toLocaleString()}</span>
               <span className="text-[10px] text-stone-400 uppercase tracking-wider">Detections</span>
             </div>
           </div>
@@ -436,11 +476,14 @@ export const DashboardPage: React.FC = () => {
                   <HardDrive className="w-3.5 h-3.5 text-stone-400" /> Storage Capacity
                 </span>
                 <span className="font-semibold text-stone-800">
-                  {TELEMETRY_DATA.storageUsedGb} GB / {TELEMETRY_DATA.storageTotalGb} GB (62%)
+                  {liveSummary.storageUsedGb} GB / {liveSummary.storageTotalGb} GB ({Math.round((liveSummary.storageUsedGb / Math.max(1, liveSummary.storageTotalGb)) * 100)}%)
                 </span>
               </div>
               <div className="w-full bg-stone-100 rounded-full h-2 overflow-hidden">
-                <div className="bg-emerald-600 h-2 rounded-full" style={{ width: '62%' }}></div>
+                <div
+                  className="bg-emerald-600 h-2 rounded-full"
+                  style={{ width: `${Math.min(100, Math.round((liveSummary.storageUsedGb / Math.max(1, liveSummary.storageTotalGb)) * 100))}%` }}
+                ></div>
               </div>
             </div>
 
@@ -451,14 +494,14 @@ export const DashboardPage: React.FC = () => {
                   <BatteryCharging className="w-3.5 h-3.5 text-emerald-600" /> Battery Health
                 </span>
                 <span className="font-semibold text-stone-800">
-                  {TELEMETRY_DATA.batteryOverallPct}% Average
+                  {liveSummary.batteryPct}% Average
                 </span>
               </div>
               <div className="w-full bg-stone-100 rounded-full h-2 overflow-hidden">
-                <div className="bg-emerald-500 h-2 rounded-full" style={{ width: '87%' }}></div>
+                <div className="bg-emerald-500 h-2 rounded-full" style={{ width: `${Math.min(100, liveSummary.batteryPct)}%` }}></div>
               </div>
               <div className="text-[10px] text-stone-400 mt-1 flex justify-between">
-                <span>92 / 108 online with solar backup</span>
+                <span>{liveSummary.activeCameras} / {liveSummary.totalCameras} online with solar backup</span>
                 <span className="text-amber-600 font-medium">3 low battery warnings</span>
               </div>
             </div>

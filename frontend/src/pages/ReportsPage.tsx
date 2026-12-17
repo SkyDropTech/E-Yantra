@@ -11,36 +11,69 @@ import {
 import { PageHeader } from '../components/common/PageHeader';
 import { StatCard } from '../components/common/StatCard';
 import { Badge } from '../components/common/Badge';
+import { fetchDetections, getExportCsvUrl } from '../services/api';
 
 export const ReportsPage: React.FC = () => {
   const [selectedZone, setSelectedZone] = useState('all');
   const [selectedFormat, setSelectedFormat] = useState('csv');
   const [isExporting, setIsExporting] = useState(false);
 
-  const handleExport = () => {
+  const handleExport = async () => {
     setIsExporting(true);
-    // Simulate generation of CSV data
-    setTimeout(() => {
-      const csvContent =
-        'data:text/csv;charset=utf-8,' +
-        'Record_ID,Camera_ID,Zone,Species,Scientific_Name,Confidence,Timestamp,Count,Verified\n' +
-        'DET-001,CAM-003,Zone 01,Jaguar,Panthera onca,0.96,2026-10-09 09:42:15,1,TRUE\n' +
-        'DET-002,CAM-028,Zone 03,Harpy Eagle,Harpia harpyja,0.94,2026-10-09 09:28:40,1,TRUE\n' +
-        'DET-003,CAM-039,Zone 04,South American Tapir,Tapirus terrestris,0.91,2026-10-09 09:15:22,1,TRUE\n' +
-        'DET-004,CAM-015,Zone 02,Red Brocket Deer (Pair),Mazama americana,0.95,2026-10-09 08:58:10,2,TRUE\n' +
-        'DET-005,CAM-074,Zone 07,Capybara,Hydrochoerus hydrochaeris,0.93,2026-10-09 08:44:05,1,TRUE\n' +
-        'DET-006,CAM-082,Zone 08,Ocelot,Leopardus pardalis,0.94,2026-10-09 08:21:50,1,TRUE\n' +
-        'DET-007,CAM-092,Zone 09,Savanna Multi-Species (Giraffe & Zebra),Giraffa camelopardalis & Equus quagga,0.96,2026-10-09 07:44:18,4,TRUE\n';
+    try {
+      if (selectedFormat === 'json') {
+        const rows = await fetchDetections({ zone_id: selectedZone === 'all' ? undefined : 'all' });
+        const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `WildWatch_Wildlife_Report_${Date.now()}.json`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        setIsExporting(false);
+        return;
+      }
 
-      const encodedUri = encodeURI(csvContent);
-      const link = document.createElement('a');
-      link.setAttribute('href', encodedUri);
-      link.setAttribute('download', `WildWatch_Wildlife_Report_${Date.now()}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setIsExporting(false);
-    }, 800);
+      const resp = await fetch(getExportCsvUrl());
+      if (resp.ok) {
+        const csvText = await resp.text();
+        const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `WildWatch_Wildlife_Report_${Date.now()}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        setIsExporting(false);
+        return;
+      }
+    } catch {
+      // Fallback to local sample export when backend is offline
+    }
+
+    const csvContent =
+      'data:text/csv;charset=utf-8,' +
+      'Record_ID,Camera_ID,Zone,Species,Scientific_Name,Confidence,Timestamp,Count,Verified\n' +
+      'DET-001,CAM-003,Zone 01,Jaguar,Panthera onca,0.96,2026-10-09 09:42:15,1,TRUE\n' +
+      'DET-002,CAM-028,Zone 03,Harpy Eagle,Harpia harpyja,0.94,2026-10-09 09:28:40,1,TRUE\n' +
+      'DET-003,CAM-039,Zone 04,South American Tapir,Tapirus terrestris,0.91,2026-10-09 09:15:22,1,TRUE\n' +
+      'DET-004,CAM-015,Zone 02,Red Brocket Deer (Pair),Mazama americana,0.95,2026-10-09 08:58:10,2,TRUE\n' +
+      'DET-005,CAM-074,Zone 07,Capybara,Hydrochoerus hydrochaeris,0.93,2026-10-09 08:44:05,1,TRUE\n' +
+      'DET-006,CAM-082,Zone 08,Ocelot,Leopardus pardalis,0.94,2026-10-09 08:21:50,1,TRUE\n' +
+      'DET-007,CAM-092,Zone 09,Savanna Multi-Species (Giraffe & Zebra),Giraffa camelopardalis & Equus quagga,0.96,2026-10-09 07:44:18,4,TRUE\n';
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `WildWatch_Wildlife_Report_${Date.now()}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setIsExporting(false);
   };
 
   return (

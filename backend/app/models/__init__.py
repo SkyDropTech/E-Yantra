@@ -155,4 +155,26 @@ class AuditEvent(Base):
     target_type = Column(String(50), nullable=False)
     target_id = Column(String(50), nullable=False)
     details = Column(Text, nullable=True)
-    timestamp = Column(DateTime, default=datetime.datetime.utcnow)
+    timestamp = Column(DateTime, default=utc_now)
+
+
+class SystemSetting(Base):
+    __tablename__ = "system_settings"
+
+    id = Column(String(50), primary_key=True, default="default")
+    min_confidence = Column(Float, default=0.70)
+    auto_verify_threshold = Column(Float, default=0.90)
+    duplicate_window_minutes = Column(Integer, default=15)
+    updated_at = Column(DateTime, default=utc_now)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(String(50), primary_key=True, index=True)
+    email = Column(String(150), unique=True, nullable=False, index=True)
+    full_name = Column(String(120), nullable=False)
+    role = Column(String(30), default="ranger")  # admin, ranger, viewer
+    hashed_password = Column(String(256), nullable=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=utc_now)

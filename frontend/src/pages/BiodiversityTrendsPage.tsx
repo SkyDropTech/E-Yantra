@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   TrendingUp,
   Info,
@@ -23,20 +23,62 @@ import {
 import { PageHeader } from '../components/common/PageHeader';
 import { StatCard } from '../components/common/StatCard';
 import { Badge } from '../components/common/Badge';
+import { fetchDashboardTrends } from '../services/api';
+
+const FALLBACK_TRENDS: Record<'30d' | '90d' | '1y', {
+  kpis: { trapNights: string; rai: string; shannon: string; anomalies: string };
+  series: Array<{ week: string; rawDetections: number; effortNormalized: number; cameraUptime: number }>;
+}> = {
+  '30d': {
+    kpis: { trapNights: '2,760', rai: '2.96', shannon: '1.89', anomalies: '1' },
+    series: [
+      { week: 'D1–D5', rawDetections: 92, effortNormalized: 98, cameraUptime: 91 },
+      { week: 'D6–D10', rawDetections: 108, effortNormalized: 112, cameraUptime: 93 },
+      { week: 'D11–D15', rawDetections: 86, effortNormalized: 105, cameraUptime: 82 },
+      { week: 'D16–D20', rawDetections: 119, effortNormalized: 122, cameraUptime: 95 },
+      { week: 'D21–D25', rawDetections: 134, effortNormalized: 131, cameraUptime: 96 },
+      { week: 'D26–D30', rawDetections: 141, effortNormalized: 139, cameraUptime: 97 },
+    ],
+  },
+  '90d': {
+    kpis: { trapNights: '7,560', rai: '2.84', shannon: '1.92', anomalies: '2' },
+    series: [
+      { week: 'W1', rawDetections: 140, effortNormalized: 160, cameraUptime: 94 },
+      { week: 'W2', rawDetections: 155, effortNormalized: 165, cameraUptime: 92 },
+      { week: 'W3', rawDetections: 120, effortNormalized: 158, cameraUptime: 75 },
+      { week: 'W4', rawDetections: 180, effortNormalized: 182, cameraUptime: 96 },
+      { week: 'W5', rawDetections: 195, effortNormalized: 190, cameraUptime: 95 },
+      { week: 'W6', rawDetections: 210, effortNormalized: 205, cameraUptime: 97 },
+      { week: 'W7', rawDetections: 175, effortNormalized: 185, cameraUptime: 88 },
+      { week: 'W8', rawDetections: 230, effortNormalized: 220, cameraUptime: 98 },
+    ],
+  },
+  '1y': {
+    kpis: { trapNights: '33,120', rai: '3.12', shannon: '2.04', anomalies: '3' },
+    series: [
+      { week: 'Q1 (Jan–Mar)', rawDetections: 1420, effortNormalized: 1510, cameraUptime: 92 },
+      { week: 'Q2 (Apr–Jun)', rawDetections: 1680, effortNormalized: 1720, cameraUptime: 94 },
+      { week: 'Q3 (Jul–Sep)', rawDetections: 1310, effortNormalized: 1650, cameraUptime: 79 },
+      { week: 'Q4 (Oct–Dec)', rawDetections: 1890, effortNormalized: 1910, cameraUptime: 96 },
+    ],
+  },
+};
 
 export const BiodiversityTrendsPage: React.FC = () => {
-  const [selectedHorizon, setSelectedHorizon] = useState('90d');
+  const [selectedHorizon, setSelectedHorizon] = useState<'30d' | '90d' | '1y'>('90d');
+  const [trendData, setTrendData] = useState(FALLBACK_TRENDS['90d'].series);
+  const [kpis, setKpis] = useState(FALLBACK_TRENDS['90d'].kpis);
 
-  const trendData = [
-    { week: 'W1', rawDetections: 140, effortNormalized: 160, cameraUptime: 94 },
-    { week: 'W2', rawDetections: 155, effortNormalized: 165, cameraUptime: 92 },
-    { week: 'W3', rawDetections: 120, effortNormalized: 158, cameraUptime: 75 }, // Camera outage dip
-    { week: 'W4', rawDetections: 180, effortNormalized: 182, cameraUptime: 96 },
-    { week: 'W5', rawDetections: 195, effortNormalized: 190, cameraUptime: 95 },
-    { week: 'W6', rawDetections: 210, effortNormalized: 205, cameraUptime: 97 },
-    { week: 'W7', rawDetections: 175, effortNormalized: 185, cameraUptime: 88 },
-    { week: 'W8', rawDetections: 230, effortNormalized: 220, cameraUptime: 98 },
-  ];
+  useEffect(() => {
+    setTrendData(FALLBACK_TRENDS[selectedHorizon].series);
+    setKpis(FALLBACK_TRENDS[selectedHorizon].kpis);
+    fetchDashboardTrends(selectedHorizon)
+      .then((res) => {
+        if (res?.series) setTrendData(res.series);
+        if (res?.kpis) setKpis(res.kpis);
+      })
+      .catch(() => {});
+  }, [selectedHorizon]);
 
   return (
     <div className="space-y-6">
@@ -59,28 +101,28 @@ export const BiodiversityTrendsPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Trap-Nights Logged"
-          value="7,560"
+          value={kpis.trapNights}
           subtitle="Cumulative effort"
           trend={{ value: "+840 this cycle", isPositive: true }}
           icon={Activity}
         />
         <StatCard
           title="Relative Abundance Index"
-          value="2.84"
+          value={kpis.rai}
           subtitle="Captures per 100 trap-nights"
           trend={{ value: "+4.2% baseline", isPositive: true }}
           icon={TrendingUp}
         />
         <StatCard
           title="Shannon Diversity Index"
-          value="1.92"
+          value={kpis.shannon}
           subtitle="High species evenness"
           trend={{ value: "Stable (±0.05)", isNeutral: true }}
           icon={Leaf}
         />
         <StatCard
           title="Detected Anomalies"
-          value="2"
+          value={kpis.anomalies}
           subtitle="1 effort artifact, 1 corridor surge"
           trend={{ value: "Triage complete", isPositive: true }}
           icon={AlertTriangle}
@@ -105,7 +147,7 @@ export const BiodiversityTrendsPage: React.FC = () => {
             <span className="text-xs text-stone-400">Window:</span>
             <select
               value={selectedHorizon}
-              onChange={(e) => setSelectedHorizon(e.target.value)}
+              onChange={(e) => setSelectedHorizon(e.target.value as '30d' | '90d' | '1y')}
               className="text-xs bg-stone-50 border border-stone-200 rounded-lg px-2.5 py-1 text-stone-700 font-medium"
             >
               <option value="30d">Last 30 Days</option>
