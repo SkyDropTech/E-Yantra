@@ -1,16 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Settings,
   Sliders,
-  Shield,
   Cpu,
-  MapPin,
   Save,
   CheckCircle,
-  Database,
+  AlertTriangle,
 } from 'lucide-react';
 import { PageHeader } from '../components/common/PageHeader';
-import { Badge } from '../components/common/Badge';
 import { fetchSettings, saveSettings } from '../services/api';
 
 export const SettingsPage: React.FC = () => {
@@ -18,6 +14,7 @@ export const SettingsPage: React.FC = () => {
   const [autoVerifyThreshold, setAutoVerifyThreshold] = useState(0.90);
   const [duplicateWindowMinutes, setDuplicateWindowMinutes] = useState(15);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     fetchSettings()
@@ -30,17 +27,20 @@ export const SettingsPage: React.FC = () => {
   }, []);
 
   const handleSave = async () => {
+    setSaveError(null);
+    setSavedSuccess(false);
     try {
       await saveSettings({
         min_confidence: minConfidence,
         auto_verify_threshold: autoVerifyThreshold,
         duplicate_window_minutes: duplicateWindowMinutes,
       });
-    } catch {
-      // Offline fallback: keep local state updated
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 2500);
+    } catch (err: any) {
+      setSaveError(err?.message || 'Could not save settings. Please sign in as Ranger.');
+      setTimeout(() => setSaveError(null), 4000);
     }
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2500);
   };
 
   return (
@@ -55,6 +55,13 @@ export const SettingsPage: React.FC = () => {
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs flex items-center gap-2">
           <CheckCircle className="w-4 h-4 text-emerald-600" />
           <span>Configuration saved successfully and synced with edge inference workers!</span>
+        </div>
+      )}
+
+      {saveError && (
+        <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-xs flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-600" />
+          <span>{saveError}</span>
         </div>
       )}
 

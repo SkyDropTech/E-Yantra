@@ -60,6 +60,7 @@ def get_yolo_model():
     global _yolo_model
     if _yolo_model is None:
         try:
+            os.environ.setdefault("YOLO_CONFIG_DIR", tempfile.gettempdir())
             from ultralytics import YOLO
             backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
             model_path = os.path.join(backend_dir, "yolov8n.pt")

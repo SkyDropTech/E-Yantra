@@ -2,13 +2,9 @@ import React, { useState, useEffect } from 'react';
 import {
   TrendingUp,
   Info,
-  Calendar,
   AlertTriangle,
-  Layers,
-  Sparkles,
   Leaf,
   Activity,
-  BarChart2,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -22,7 +18,6 @@ import {
 } from 'recharts';
 import { PageHeader } from '../components/common/PageHeader';
 import { StatCard } from '../components/common/StatCard';
-import { Badge } from '../components/common/Badge';
 import { fetchDashboardTrends } from '../services/api';
 
 const FALLBACK_TRENDS: Record<'30d' | '90d' | '1y', {
@@ -66,19 +61,32 @@ const FALLBACK_TRENDS: Record<'30d' | '90d' | '1y', {
 
 export const BiodiversityTrendsPage: React.FC = () => {
   const [selectedHorizon, setSelectedHorizon] = useState<'30d' | '90d' | '1y'>('90d');
-  const [trendData, setTrendData] = useState(FALLBACK_TRENDS['90d'].series);
-  const [kpis, setKpis] = useState(FALLBACK_TRENDS['90d'].kpis);
+  const [remoteData, setRemoteData] = useState<{
+    window: '30d' | '90d' | '1y';
+    kpis: { trapNights: string; rai: string; shannon: string; anomalies: string };
+    series: Array<{ week: string; rawDetections: number; effortNormalized: number; cameraUptime: number }>;
+  } | null>(null);
 
   useEffect(() => {
-    setTrendData(FALLBACK_TRENDS[selectedHorizon].series);
-    setKpis(FALLBACK_TRENDS[selectedHorizon].kpis);
+    let active = true;
     fetchDashboardTrends(selectedHorizon)
       .then((res) => {
-        if (res?.series) setTrendData(res.series);
-        if (res?.kpis) setKpis(res.kpis);
+        if (active && res?.series && res?.kpis) {
+          setRemoteData({ window: selectedHorizon, kpis: res.kpis, series: res.series });
+        }
       })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [selectedHorizon]);
+
+  const activeData =
+    remoteData && remoteData.window === selectedHorizon
+      ? remoteData
+      : FALLBACK_TRENDS[selectedHorizon];
+  const trendData = activeData.series;
+  const kpis = activeData.kpis;
 
   return (
     <div className="space-y-6">

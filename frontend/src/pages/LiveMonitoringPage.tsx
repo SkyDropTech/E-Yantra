@@ -106,6 +106,14 @@ export const LiveMonitoringPage: React.FC = () => {
               ...cam,
               status: match.status || cam.status,
               batteryPercentage: match.battery_percentage ?? cam.batteryPercentage,
+              lastDetection:
+                match.last_detection_species && cam.lastDetection
+                  ? {
+                      ...cam.lastDetection,
+                      species: match.last_detection_species,
+                      commonName: match.last_detection_species,
+                    }
+                  : cam.lastDetection,
             };
           })
         );

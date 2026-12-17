@@ -1,28 +1,33 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  FileText,
   Download,
-  Calendar,
   Filter,
-  CheckCircle,
   FileSpreadsheet,
-  AlertCircle,
 } from 'lucide-react';
 import { PageHeader } from '../components/common/PageHeader';
-import { StatCard } from '../components/common/StatCard';
-import { Badge } from '../components/common/Badge';
-import { fetchDetections, getExportCsvUrl } from '../services/api';
+import { fetchDetections, fetchZones, getExportCsvUrl } from '../services/api';
 
 export const ReportsPage: React.FC = () => {
   const [selectedZone, setSelectedZone] = useState('all');
   const [selectedFormat, setSelectedFormat] = useState('csv');
   const [isExporting, setIsExporting] = useState(false);
+  const [zonesList, setZonesList] = useState<Array<{ id: string; name: string }>>([]);
+
+  useEffect(() => {
+    fetchZones()
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          setZonesList(rows.map((z: any) => ({ id: z.id, name: z.name })));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleExport = async () => {
     setIsExporting(true);
     try {
       if (selectedFormat === 'json') {
-        const rows = await fetchDetections({ zone_id: selectedZone === 'all' ? undefined : 'all' });
+        const rows = await fetchDetections({ zone_id: selectedZone });
         const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -36,7 +41,7 @@ export const ReportsPage: React.FC = () => {
         return;
       }
 
-      const resp = await fetch(getExportCsvUrl());
+      const resp = await fetch(getExportCsvUrl(selectedZone));
       if (resp.ok) {
         const csvText = await resp.text();
         const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
@@ -108,17 +113,22 @@ export const ReportsPage: React.FC = () => {
               onChange={(e) => setSelectedZone(e.target.value)}
               className="w-full text-xs bg-stone-50 border border-stone-200 rounded-lg p-2 text-stone-700"
             >
-              <option value="all">All 10 Monitored Zones (108 Sensors)</option>
-              <option value="Zone 01">Zone 01 - Rio Negro Basin</option>
-              <option value="Zone 02">Zone 02 - Anavilhanas Archipelago</option>
-              <option value="Zone 03">Zone 03 - Jaú Canopy Corridor</option>
-              <option value="Zone 04">Zone 04 - Terra Firme Plateau</option>
-              <option value="Zone 05">Zone 05 - Igapó Flooded Forest</option>
-              <option value="Zone 06">Zone 06 - Uatumã Biological Reserve</option>
-              <option value="Zone 07">Zone 07 - Cuieiras River Valley</option>
-              <option value="Zone 08">Zone 08 - Tapajós Transition Corridor</option>
-              <option value="Zone 09">Zone 09 - Mamirauá Várzea Wetland</option>
-              <option value="Zone 10">Zone 10 - Purus River Lowlands</option>
+              <option value="all">All Monitored Zones (108 Sensors)</option>
+              {zonesList.length > 0 ? (
+                zonesList.map((z) => (
+                  <option key={z.id} value={z.id}>
+                    {z.id} - {z.name}
+                  </option>
+                ))
+              ) : (
+                <>
+                  <option value="Zone 01">Zone 01 - Rio Negro Basin</option>
+                  <option value="Zone 02">Zone 02 - Anavilhanas Archipelago</option>
+                  <option value="Zone 03">Zone 03 - Jaú Canopy Corridor</option>
+                  <option value="Zone 04">Zone 04 - Terra Firme Plateau</option>
+                  <option value="Zone 05">Zone 05 - Igapó Flooded Forest</option>
+                </>
+              )}
             </select>
           </div>
 

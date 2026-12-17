@@ -37,6 +37,7 @@ import {
   detectImageWithYolo,
   detectVideoWithYolo,
   detectWithBackendGemini,
+  fetchDetections,
   updateDetectionVerification,
 } from '../services/api';
 import {
@@ -70,6 +71,7 @@ import { StatCard } from '../components/common/StatCard';
 import {
   RECENT_DETECTIONS,
   SPECIES_DISTRIBUTION,
+  SPECIES_IMAGE_MAP,
   TELEMETRY_DATA,
   SPECIES_TAXONOMY,
 } from '../data/mockData';
@@ -140,6 +142,40 @@ export const ALL_RESERVE_SPECIES = [
 export const DetectionsPage: React.FC = () => {
   const [detectionsList, setDetectionsList] = useState<Detection[]>(RECENT_DETECTIONS);
   const [selectedDetection, setSelectedDetection] = useState<Detection>(RECENT_DETECTIONS[0]);
+
+  useEffect(() => {
+    fetchDetections()
+      .then((rows) => {
+        if (!Array.isArray(rows) || rows.length === 0) return;
+        const dbMapped: Detection[] = rows.map((r: any) => ({
+          id: r.id,
+          species: r.species_name || 'Unknown Animal',
+          scientificName: r.scientific_name || undefined,
+          commonName: r.species_name || 'Unknown Animal',
+          confidence: r.confidence ?? 0.9,
+          timestamp: r.timestamp ? new Date(r.timestamp).toLocaleString() : 'Recent',
+          cameraId: r.camera_id || 'CAM-001',
+          zone: r.zone_id || 'Zone A',
+          zoneName: r.zone_name || r.zone_id || 'Zone A',
+          image: r.image_url || '/images/animals/bengal_tiger.jpg',
+          location: { lat: r.lat ?? 18.52, lng: r.lng ?? 73.85, description: r.zone_name || 'Reserve Sector' },
+          count: r.count ?? 1,
+          behaviour: r.behaviour || 'Observed',
+          isVerified: Boolean(r.is_verified),
+          rarity: r.is_rare ? 'Endangered' : 'Common',
+          boundingBox: r.bounding_box || undefined,
+        }));
+        setDetectionsList((prev) => {
+          const byId = new Map<string, Detection>();
+          dbMapped.forEach((d) => byId.set(d.id, d));
+          prev.forEach((d) => {
+            if (!byId.has(d.id)) byId.set(d.id, d);
+          });
+          return Array.from(byId.values());
+        });
+      })
+      .catch(() => {});
+  }, []);
   const [activeView, setActiveView] = useState<'table' | 'gallery'>('table');
   const [searchQuery, setSearchQuery] = useState('');
   const [zoneFilter, setZoneFilter] = useState('all');
@@ -187,7 +223,9 @@ export const DetectionsPage: React.FC = () => {
   const activeShotRef = useRef<AnimalDetectionShot | null>(null);
   const [animalShots, setAnimalShots] = useState<AnimalDetectionShot[]>(() => generate10AnimalVideoSequence(60));
   const animalShotsRef = useRef<AnimalDetectionShot[]>(animalShots);
-  animalShotsRef.current = animalShots;
+  useEffect(() => {
+    animalShotsRef.current = animalShots;
+  }, [animalShots]);
 
   const [activeShot, setActiveShot] = useState<AnimalDetectionShot | null>(() => animalShots[0] || null);
   const [liveTrackedBox, setLiveTrackedBox] = useState<BoundingBox>({ x: 0.05, y: 0.133, width: 0.90, height: 0.641 });
@@ -1024,9 +1062,10 @@ Crucial rules:
       }
     }
 
-    const activeKey = apiKey || envGeminiKey;
+    const customBrowserKey = localStorage.getItem('wildwatch_gemini_api_key') || '';
+    let backendGeminiTried = false;
 
-    // 1. Run Gemini Vision (via backend proxy or user-provided key) for images or video fallback
+    // 1. Run Gemini Vision via backend proxy first (keeps server key private)
     try {
       let imageBlobForProxy: Blob | null = rawFile && !isVideoFile ? rawFile : null;
       if (!imageBlobForProxy && !isVideoFile && mediaUrl) {
@@ -1034,10 +1073,11 @@ Crucial rules:
         if (fetched.ok) imageBlobForProxy = await fetched.blob();
       }
       if (imageBlobForProxy) {
+        backendGeminiTried = true;
         const proxyResult = await detectWithBackendGemini(
           imageBlobForProxy,
           mediaName,
-          localStorage.getItem('wildwatch_gemini_api_key') || undefined
+          customBrowserKey || undefined
         );
         if (proxyResult && proxyResult.status === 'success' && proxyResult.detectedObjects?.length > 0) {
           setAnalysisResult(proxyResult);
@@ -1047,11 +1087,12 @@ Crucial rules:
         }
       }
     } catch {
-      // Fall through to client Gemini or local YOLOv8
+      backendGeminiTried = false;
     }
 
-    // 1b. Direct browser Gemini fallback if a user explicitly entered an override key
-    if (activeKey) {
+    // 1b. Direct browser Gemini fallback only when backend proxy was unreachable & user set a custom key
+    const activeKey = customBrowserKey || envGeminiKey;
+    if (!backendGeminiTried && activeKey) {
       try {
         let base64Data = '';
         let mimeType = 'image/jpeg';
@@ -1258,21 +1299,55 @@ Crucial rules:
   };
 
   // Add the newly detected observation into live records
-  const handleSaveToObservations = () => {
+  const handleSaveToObservations = async () => {
     if (!analysisResult || !uploadedFile) return;
 
+    const persistentImg =
+      uploadedFile.url.startsWith('blob:') || uploadedFile.isVideo
+        ? SPECIES_IMAGE_MAP[analysisResult.species] || '/images/animals/bengal_tiger.jpg'
+        : uploadedFile.url;
+
+    const primaryBox = analysisResult.detectedObjects[0]?.boundingBox;
+    let savedId = `det-${Date.now().toString().slice(-4)}`;
+    let persisted = false;
+    try {
+      const saved = await createDetection({
+        species_name: analysisResult.species,
+        scientific_name: analysisResult.scientificName,
+        rarity: analysisResult.rarity,
+        camera_id: 'CAM-001',
+        zone_id: 'Zone A',
+        confidence: analysisResult.confidence,
+        count: analysisResult.count,
+        behaviour: analysisResult.behaviour,
+        bbox_x: primaryBox?.x,
+        bbox_y: primaryBox?.y,
+        bbox_w: primaryBox?.width,
+        bbox_h: primaryBox?.height,
+        is_verified: true,
+        image_url: persistentImg,
+      });
+      if (saved?.id) savedId = saved.id;
+      persisted = true;
+    } catch (err: any) {
+      if (err?.message?.includes('Authentication required')) {
+        showToast('Sign in as Ranger to persist observations to the database.');
+        return;
+      }
+    }
+
     const newDetection: Detection = {
-      id: `det-${Date.now().toString().slice(-4)}`,
+      id: savedId,
       species: analysisResult.species,
       scientificName: analysisResult.scientificName,
       commonName: analysisResult.commonName,
       confidence: analysisResult.confidence,
       timestamp: 'Just now',
-      cameraId: 'CAM-CUSTOM',
-      zone: 'Zone 01',
-      zoneName: 'Zone 01 - Field Intake',
-      image: uploadedFile.url,
-      location: { lat: -2.56, lng: -60.64, description: 'Field Upload Sighting Intake' },
+      cameraId: 'CAM-001',
+      zone: 'Zone A',
+      zoneName: 'Zone A - Field Intake',
+      image: uploadedFile.isVideo ? persistentImg : uploadedFile.url,
+      location: { lat: 18.52, lng: 73.85, description: 'Field Upload Sighting Intake' },
       count: analysisResult.count,
       behaviour: analysisResult.behaviour,
       isVerified: true,
@@ -1284,24 +1359,11 @@ Crucial rules:
     setDetectionsList((prev) => [newDetection, ...prev]);
     setSelectedDetection(newDetection);
     setIsUploadModalOpen(false);
-    const primaryBox = analysisResult.detectedObjects[0]?.boundingBox;
-    createDetection({
-      species_name: analysisResult.species,
-      scientific_name: analysisResult.scientificName,
-      rarity: analysisResult.rarity,
-      camera_id: 'CAM-001',
-      zone_id: 'Zone A',
-      confidence: analysisResult.confidence,
-      count: analysisResult.count,
-      behaviour: analysisResult.behaviour,
-      bbox_x: primaryBox?.x,
-      bbox_y: primaryBox?.y,
-      bbox_w: primaryBox?.width,
-      bbox_h: primaryBox?.height,
-      is_verified: true,
-      image_url: uploadedFile.isVideo ? '/images/animals/bengal_tiger.jpg' : uploadedFile.url,
-    }).catch(() => {});
-    showToast(`Added ${analysisResult.species} detection to observation database!`);
+    showToast(
+      persisted
+        ? `Saved ${analysisResult.species} detection to SQLite database!`
+        : `Added ${analysisResult.species} locally (backend offline).`
+    );
   };
 
   return (

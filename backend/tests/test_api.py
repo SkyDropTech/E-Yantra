@@ -168,6 +168,18 @@ def test_dashboard_trends_horizons(client):
         assert "trapNights" in body["kpis"]
 
 
+def test_species_and_zones_endpoints(client):
+    sp_res = client.get("/api/v1/species")
+    assert sp_res.status_code == 200
+    assert len(sp_res.json()) >= 8
+
+    zn_res = client.get("/api/v1/zones")
+    assert zn_res.status_code == 200
+    zones = zn_res.json()
+    assert len(zones) == 4
+    assert sum(z["total_cameras"] for z in zones) == 108
+
+
 def test_create_detection_persistence(client, auth_headers):
     res = client.post(
         "/api/v1/detections",
