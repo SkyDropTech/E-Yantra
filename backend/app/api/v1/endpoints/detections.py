@@ -100,6 +100,33 @@ def _resolve_wildlife_info(raw_name: str, filename: str = "") -> dict:
     })
 
 
+def _refine_offline_species(raw_name: str, frame, bbox: dict, filename: str = "") -> dict:
+    """Resolve species using filename hints, OpenCV coat-color refinement, and taxonomy map."""
+    info = _resolve_wildlife_info(raw_name, filename)
+    raw_lower = raw_name.lower()
+    if raw_lower == "cat" and info["species"] == "Domestic Cat" and frame is not None:
+        h_img, w_img = frame.shape[:2]
+        x1 = max(0, int(bbox["x"] * w_img))
+        y1 = max(0, int(bbox["y"] * h_img))
+        x2 = min(w_img, int((bbox["x"] + bbox["width"]) * w_img))
+        y2 = min(h_img, int((bbox["y"] + bbox["height"]) * h_img))
+        if x2 - x1 > 20 and y2 - y1 > 20:
+            crop = frame[y1:y2, x1:x2]
+            hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+            orange_mask = (hsv[:, :, 0] >= 6) & (hsv[:, :, 0] <= 24) & (hsv[:, :, 1] >= 110) & (hsv[:, :, 2] >= 75)
+            dark_mask = hsv[:, :, 2] <= 55
+            orange_ratio = float(np.mean(orange_mask))
+            dark_ratio = float(np.mean(dark_mask))
+            if orange_ratio > 0.16 and dark_ratio > 0.10:
+                return {
+                    "species": "Bengal Tiger",
+                    "scientific": "Panthera tigris tigris",
+                    "rarity": "Endangered",
+                    "behaviour": "Forest corridor patrolling & territorial traverse",
+                }
+    return info
+
+
 def _extract_frame_detections(model, frame, conf_threshold: float = 0.20, filename: str = "", animals_only: bool = False):
     """Run YOLO on one frame, prioritizing COCO animal classes over background objects."""
     results = model(frame, conf=conf_threshold, verbose=False)
@@ -124,7 +151,7 @@ def _extract_frame_detections(model, frame, conf_threshold: float = 0.20, filena
     max_conf = 0.0
 
     for idx, (raw_name, conf, bbox) in enumerate(chosen):
-        info = _resolve_wildlife_info(raw_name, filename)
+        info = _refine_offline_species(raw_name, frame, bbox, filename)
         detected_objects.append({
             "id": f"yolo-obj-{idx + 1}",
             "species": info["species"],
@@ -321,6 +348,10 @@ async def ai_detect_wildlife(file: UploadFile = File(...)):
     detected_objects, primary_species, max_conf = _extract_frame_detections(
         model, img, conf_threshold=0.20, filename=file.filename or "", animals_only=False
     )
+    if not detected_objects:
+        detected_objects, primary_species, max_conf = _extract_frame_detections(
+            model, img, conf_threshold=0.12, filename=file.filename or "", animals_only=False
+        )
 
     if not detected_objects:
         return {"status": "no_detections", "detectedObjects": [], "count": 0}

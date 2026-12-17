@@ -66,6 +66,8 @@ export const DashboardPage: React.FC = () => {
     batteryPct: number;
     storageUsedGb: number;
     storageTotalGb: number;
+    speciesDist: Array<{ name: string; value: number; percentage: number; color: string }>;
+    zoneDets: Array<{ zone: string; count: number; color: string }>;
   }>({
     totalDetections: 1248,
     uniqueAnimals: 186,
@@ -75,22 +77,38 @@ export const DashboardPage: React.FC = () => {
     batteryPct: TELEMETRY_DATA.batteryOverallPct,
     storageUsedGb: TELEMETRY_DATA.storageUsedGb,
     storageTotalGb: TELEMETRY_DATA.storageTotalGb,
+    speciesDist: SPECIES_DISTRIBUTION,
+    zoneDets: ZONE_DETECTIONS_DATA,
   });
 
   useEffect(() => {
     fetchDashboardSummary()
       .then((res) => {
         if (!res) return;
-        setLiveSummary({
-          totalDetections: res.total_detections ?? 1248,
-          uniqueAnimals: res.unique_animals_estimated ?? 186,
-          speciesCount: res.species_identified_count ?? 23,
-          activeCameras: res.active_cameras_count ?? TELEMETRY_DATA.activeCamerasCount,
-          totalCameras: res.total_cameras_count ?? TELEMETRY_DATA.totalCamerasCount,
-          batteryPct: res.telemetry?.battery_overall_pct ?? TELEMETRY_DATA.batteryOverallPct,
-          storageUsedGb: res.telemetry?.storage_used_gb ?? TELEMETRY_DATA.storageUsedGb,
-          storageTotalGb: res.telemetry?.storage_total_gb ?? TELEMETRY_DATA.storageTotalGb,
-        });
+        const barColors = ['#059669', '#10b981', '#047857', '#0d9488', '#16a34a', '#0f766e'];
+        setLiveSummary((prev) => ({
+          ...prev,
+          totalDetections: res.total_detections ?? prev.totalDetections,
+          uniqueAnimals: res.unique_animals_estimated ?? prev.uniqueAnimals,
+          speciesCount: res.species_identified_count ?? prev.speciesCount,
+          activeCameras: res.active_cameras_count ?? prev.activeCameras,
+          totalCameras: res.total_cameras_count ?? prev.totalCameras,
+          batteryPct: res.telemetry?.battery_overall_pct ?? prev.batteryPct,
+          storageUsedGb: res.telemetry?.storage_used_gb ?? prev.storageUsedGb,
+          storageTotalGb: res.telemetry?.storage_total_gb ?? prev.storageTotalGb,
+          speciesDist:
+            Array.isArray(res.species_distribution) && res.species_distribution.length > 0
+              ? res.species_distribution
+              : prev.speciesDist,
+          zoneDets:
+            Array.isArray(res.zone_detections) && res.zone_detections.length > 0
+              ? res.zone_detections.map((z: any, i: number) => ({
+                  zone: z.zone,
+                  count: z.count,
+                  color: barColors[i % barColors.length],
+                }))
+              : prev.zoneDets,
+        }));
       })
       .catch(() => {});
   }, []);
@@ -201,13 +219,13 @@ export const DashboardPage: React.FC = () => {
               <ResponsiveContainer width="100%" height={176}>
                 <PieChart>
                   <Pie
-                    data={SPECIES_DISTRIBUTION}
+                    data={liveSummary.speciesDist}
                     innerRadius={50}
                     outerRadius={70}
                     paddingAngle={3}
                     dataKey="value"
                   >
-                    {SPECIES_DISTRIBUTION.map((entry, index) => (
+                    {liveSummary.speciesDist.map((entry, index) => (
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
@@ -226,7 +244,7 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 pt-2 border-t border-stone-100 text-xs">
-            {SPECIES_DISTRIBUTION.map((s) => (
+            {liveSummary.speciesDist.map((s) => (
               <div key={s.name} className="flex items-center justify-between text-stone-600">
                 <div className="flex items-center space-x-1.5 truncate">
                   <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: s.color }}></span>
@@ -297,7 +315,7 @@ export const DashboardPage: React.FC = () => {
 
           <div className="h-48 w-full mt-2">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={ZONE_DETECTIONS_DATA} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
+              <BarChart data={liveSummary.zoneDets} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
                 <XAxis dataKey="zone" tick={{ fontSize: 10, fill: '#64748b' }} />
                 <YAxis tick={{ fontSize: 10, fill: '#64748b' }} />
                 <Tooltip
@@ -305,7 +323,7 @@ export const DashboardPage: React.FC = () => {
                   contentStyle={{ borderRadius: '8px', fontSize: '11px', border: '1px solid #e2e8f0' }}
                 />
                 <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                  {ZONE_DETECTIONS_DATA.map((entry, index) => (
+                  {liveSummary.zoneDets.map((entry, index) => (
                     <Cell key={`bar-${index}`} fill={entry.color} />
                   ))}
                 </Bar>
@@ -354,6 +372,10 @@ export const DashboardPage: React.FC = () => {
                     src={det.image}
                     alt={det.species}
                     referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = '/images/animals/bengal_tiger.jpg';
+                    }}
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                   />
                   {/* Bounding box visual overlay */}

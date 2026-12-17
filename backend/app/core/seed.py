@@ -52,12 +52,12 @@ def seed_database(db: Session):
     # 3. Seed 108 Cameras
     if db.query(Camera).count() == 0:
         thumbnails = [
-            "https://images.unsplash.com/photo-1484406566174-9da000fda645?w=400&auto=format&fit=crop&q=70",
-            "https://images.unsplash.com/photo-1590424744299-1a3eb64f6dfc?w=400&auto=format&fit=crop&q=70",
-            "https://images.unsplash.com/photo-1456926631375-92c8ce872def?w=400&auto=format&fit=crop&q=70",
-            "https://images.unsplash.com/photo-1540573133985-87b6da6d54a9?w=400&auto=format&fit=crop&q=70",
-            "https://images.unsplash.com/photo-1517849845537-4d257902454a?w=400&auto=format&fit=crop&q=70",
-            "https://images.unsplash.com/photo-1575550959106-5a7defe28b56?w=400&auto=format&fit=crop&q=70",
+            "/images/animals/chital_deer.jpg",
+            "/images/animals/wild_boar.jpg",
+            "/images/animals/indian_leopard.jpg",
+            "/images/animals/rhesus_macaque.jpg",
+            "/images/animals/indian_peafowl.jpg",
+            "/images/animals/bengal_tiger.jpg",
         ]
 
         offline_indices = [5, 18, 31, 44, 57, 63, 72, 81, 89, 95, 102, 107]
@@ -128,12 +128,12 @@ def seed_database(db: Session):
     # 4. Seed Baseline Detections
     if db.query(Detection).count() == 0:
         sample_dets = [
-            ("det-001", "https://images.unsplash.com/photo-1484406566174-9da000fda645?w=600&auto=format&fit=crop&q=80", "sp-01", "CAM-017", "Zone A", 0.94, 1, "Walking", 0.22, 0.24, 0.52, 0.65, True, False),
-            ("det-002", "https://images.unsplash.com/photo-1590424744299-1a3eb64f6dfc?w=600&auto=format&fit=crop&q=80", "sp-02", "CAM-043", "Zone B", 0.88, 1, "Foraging", 0.15, 0.32, 0.68, 0.55, True, False),
-            ("det-003", "https://images.unsplash.com/photo-1456926631375-92c8ce872def?w=600&auto=format&fit=crop&q=80", "sp-05", "CAM-068", "Zone C", 0.93, 1, "Walking", 0.18, 0.28, 0.65, 0.60, True, True),
-            ("det-004", "https://images.unsplash.com/photo-1540573133985-87b6da6d54a9?w=600&auto=format&fit=crop&q=80", "sp-03", "CAM-029", "Zone D", 0.87, 2, "Sitting", 0.30, 0.25, 0.40, 0.60, False, False),
-            ("det-005", "https://images.unsplash.com/photo-1517849845537-4d257902454a?w=600&auto=format&fit=crop&q=80", "sp-04", "CAM-011", "Zone A", 0.89, 1, "Standing", 0.25, 0.20, 0.50, 0.70, True, False),
-            ("det-006", "https://images.unsplash.com/photo-1575550959106-5a7defe28b56?w=600&auto=format&fit=crop&q=80", "sp-01", "CAM-085", "Zone D", 0.90, 1, "Foraging", 0.20, 0.25, 0.55, 0.65, True, False),
+            ("det-001", "/images/animals/chital_deer.jpg", "sp-01", "CAM-017", "Zone A", 0.94, 1, "Walking", 0.22, 0.24, 0.52, 0.65, True, False),
+            ("det-002", "/images/animals/wild_boar.jpg", "sp-02", "CAM-043", "Zone B", 0.88, 1, "Foraging", 0.15, 0.32, 0.68, 0.55, True, False),
+            ("det-003", "/images/animals/indian_leopard.jpg", "sp-05", "CAM-068", "Zone C", 0.93, 1, "Walking", 0.18, 0.28, 0.65, 0.60, True, True),
+            ("det-004", "/images/animals/rhesus_macaque.jpg", "sp-03", "CAM-029", "Zone D", 0.87, 2, "Sitting", 0.30, 0.25, 0.40, 0.60, False, False),
+            ("det-005", "/images/animals/indian_peafowl.jpg", "sp-04", "CAM-011", "Zone A", 0.89, 1, "Standing", 0.25, 0.20, 0.50, 0.70, True, False),
+            ("det-006", "/images/animals/bengal_tiger.jpg", "sp-01", "CAM-085", "Zone D", 0.90, 1, "Foraging", 0.20, 0.25, 0.55, 0.65, True, False),
         ]
 
         for d_id, img, sp_id, cam_id, z_id, conf, cnt, behav, bx, by, bw, bh, ver, rare in sample_dets:

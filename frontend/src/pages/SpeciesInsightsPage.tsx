@@ -20,14 +20,50 @@ import { Badge } from '../components/common/Badge';
 import { SPECIES_RECORDS } from '../data/mockData';
 import type { SpeciesRecord } from '../types';
 import { fetchGbifTaxonomy, type GbifSpeciesTaxonomy } from '../services/gbifService';
+import { fetchDashboardSummary, fetchSpecies } from '../services/api';
 
 export const SpeciesInsightsPage: React.FC = () => {
+  const [speciesList, setSpeciesList] = useState<SpeciesRecord[]>(SPECIES_RECORDS);
   const [selectedSpecies, setSelectedSpecies] = useState<SpeciesRecord>(SPECIES_RECORDS[0]);
   const [taxonomy, setTaxonomy] = useState<GbifSpeciesTaxonomy | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [isDownloading, setIsDownloading] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [summaryStats, setSummaryStats] = useState({ totalSpecies: 23, uniqueAnimals: 186, totalDetections: 1248 });
+
+  useEffect(() => {
+    fetchDashboardSummary()
+      .then((s) => {
+        if (s) {
+          setSummaryStats({
+            totalSpecies: s.species_identified_count ?? 23,
+            uniqueAnimals: s.unique_animals_estimated ?? 186,
+            totalDetections: s.total_detections ?? 1248,
+          });
+        }
+      })
+      .catch(() => {});
+
+    fetchSpecies()
+      .then((rows) => {
+        if (!Array.isArray(rows) || rows.length === 0) return;
+        const byName = new Map<string, any>();
+        rows.forEach((r: any) => byName.set((r.common_name || '').toLowerCase(), r));
+        setSpeciesList((prev) =>
+          prev.map((sp) => {
+            const match = byName.get(sp.name.toLowerCase());
+            if (!match) return sp;
+            return {
+              ...sp,
+              totalDetections: match.total_detections || sp.totalDetections,
+              estimatedUnique: match.estimated_unique || sp.estimatedUnique,
+            };
+          })
+        );
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetchGbifTaxonomy(selectedSpecies.name).then(setTaxonomy);
@@ -62,7 +98,7 @@ export const SpeciesInsightsPage: React.FC = () => {
     }, 400);
   };
 
-  const filteredSpecies = SPECIES_RECORDS.filter((s) => {
+  const filteredSpecies = speciesList.filter((s) => {
     const matchesSearch =
       s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       s.scientificName.toLowerCase().includes(searchQuery.toLowerCase());
@@ -90,21 +126,21 @@ export const SpeciesInsightsPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Total Identified Species"
-          value="23"
+          value={String(summaryStats.totalSpecies)}
           subtitle="Taxa recorded"
-          trend={{ value: "2 new this month", isPositive: true }}
+          trend={{ value: "DB synced", isPositive: true }}
           icon={Leaf}
         />
         <StatCard
           title="Estimated Unique Animals"
-          value="186"
+          value={String(summaryStats.uniqueAnimals)}
           subtitle="Cross-camera baseline"
           trend={{ value: "8% growth", isPositive: true }}
           icon={Sparkles}
         />
         <StatCard
           title="Total Sighting Events"
-          value="1,248"
+          value={summaryStats.totalDetections.toLocaleString()}
           trend={{ value: "12% vs last week", isPositive: true }}
           icon={Layers}
         />

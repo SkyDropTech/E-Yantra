@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Video,
@@ -31,6 +31,7 @@ import {
   ShieldAlert,
   Play,
   Pause,
+  Upload,
 } from 'lucide-react';
 import { PageHeader } from '../components/common/PageHeader';
 import { Badge } from '../components/common/Badge';
@@ -39,10 +40,14 @@ import type { Camera, CameraStatus, ZoneId } from '../types';
 import { fetchCameraWeather, type LiveMicroclimate } from '../services/weatherService';
 import { fetchGbifTaxonomy, type GbifSpeciesTaxonomy } from '../services/gbifService';
 import { computeAnimalMotionTrack } from '../utils/motionTracking';
+import { fetchCameras, ingestCameraCapture } from '../services/api';
 
 export const LiveMonitoringPage: React.FC = () => {
   const navigate = useNavigate();
+  const [camerasList, setCamerasList] = useState<Camera[]>(CAMERAS_108);
   const [selectedCamera, setSelectedCamera] = useState<Camera>(CAMERAS_108[0]);
+  const ingestInputRef = useRef<HTMLInputElement>(null);
+  const [isIngesting, setIsIngesting] = useState(false);
   const [activeTab, setActiveTab] = useState<'live' | 'details' | 'detections' | 'analytics'>('live');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchQuery, setSearchQuery] = useState('');
@@ -87,6 +92,67 @@ export const LiveMonitoringPage: React.FC = () => {
     };
   }, [selectedCamera.id]);
 
+  useEffect(() => {
+    fetchCameras()
+      .then((rows) => {
+        if (!Array.isArray(rows) || rows.length === 0) return;
+        const byId = new Map<string, any>();
+        rows.forEach((r: any) => byId.set(r.id, r));
+        setCamerasList((prev) =>
+          prev.map((cam) => {
+            const match = byId.get(cam.id);
+            if (!match) return cam;
+            return {
+              ...cam,
+              status: match.status || cam.status,
+              batteryPercentage: match.battery_percentage ?? cam.batteryPercentage,
+            };
+          })
+        );
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleIngestUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsIngesting(true);
+    try {
+      const previewUrl = URL.createObjectURL(file);
+      const res = await ingestCameraCapture(selectedCamera.id, file, file.name);
+      if (res.status === 'ingested') {
+        const updatedCam: Camera = {
+          ...selectedCamera,
+          status: 'online',
+          thumbnailUrl: previewUrl,
+          lastCaptureTime: 'Just now',
+          lastDetection: {
+            ...(selectedCamera.lastDetection || {}),
+            species: res.species,
+            commonName: res.species,
+            confidence: res.confidence,
+            count: res.count || 1,
+            timestamp: 'Just now',
+          },
+        };
+        setSelectedCamera(updatedCam);
+        setCamerasList((prev) => prev.map((c) => (c.id === updatedCam.id ? updatedCam : c)));
+        showToast(
+          res.alert_id
+            ? `Ingested ${res.species} on ${selectedCamera.id} & raised priority alert!`
+            : `Ingested ${res.species} (${Math.round(res.confidence * 100)}%) on ${selectedCamera.id}!`
+        );
+      } else {
+        showToast(`Heartbeat recorded on ${selectedCamera.id} (no wildlife detected in frame).`);
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Sign in as Ranger to ingest live camera captures.');
+    } finally {
+      setIsIngesting(false);
+      e.target.value = '';
+    }
+  };
+
   // Camera Config Modal State
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
   const [configSensitivity, setConfigSensitivity] = useState<'low' | 'medium' | 'high'>('high');
@@ -121,7 +187,7 @@ export const LiveMonitoringPage: React.FC = () => {
 
   // Filter cameras
   const filteredCameras = useMemo(() => {
-    return CAMERAS_108.filter((cam) => {
+    return camerasList.filter((cam) => {
       const matchesSearch =
         cam.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
         cam.location.name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -129,7 +195,7 @@ export const LiveMonitoringPage: React.FC = () => {
       const matchesStatus = statusFilter === 'all' || cam.status === statusFilter;
       return matchesSearch && matchesZone && matchesStatus;
     });
-  }, [searchQuery, zoneFilter, statusFilter]);
+  }, [camerasList, searchQuery, zoneFilter, statusFilter]);
 
   const totalPages = Math.ceil(filteredCameras.length / itemsPerPage);
   const paginatedCameras = useMemo(() => {
@@ -137,9 +203,9 @@ export const LiveMonitoringPage: React.FC = () => {
     return filteredCameras.slice(start, start + itemsPerPage);
   }, [filteredCameras, currentPage]);
 
-  const onlineCount = CAMERAS_108.filter(c => c.status === 'online').length;
-  const offlineCount = CAMERAS_108.filter(c => c.status === 'offline').length;
-  const maintenanceCount = CAMERAS_108.filter(c => c.status === 'maintenance').length;
+  const onlineCount = camerasList.filter(c => c.status === 'online').length;
+  const offlineCount = camerasList.filter(c => c.status === 'offline').length;
+  const maintenanceCount = camerasList.filter(c => c.status === 'maintenance').length;
 
   return (
     <div className="space-y-6">
@@ -307,6 +373,10 @@ export const LiveMonitoringPage: React.FC = () => {
                         <img
                           src={cam.thumbnailUrl}
                           alt={cam.id}
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = '/images/animals/bengal_tiger.jpg';
+                          }}
                           className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                         />
                       )}
@@ -650,6 +720,26 @@ export const LiveMonitoringPage: React.FC = () => {
                         </button>
                       </>
                     )}
+                  </div>
+
+                  {/* Live Edge Camera Ingest Trigger */}
+                  <div className="flex items-center justify-between gap-2">
+                    <input
+                      ref={ingestInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleIngestUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={isIngesting}
+                      onClick={() => ingestInputRef.current?.click()}
+                      className="w-full py-1.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{isIngesting ? 'Running Edge AI Ingest...' : `Ingest Live Trap Frame (${selectedCamera.id})`}</span>
+                    </button>
                   </div>
 
                   {/* AI Animal & Species Identification Section */}
