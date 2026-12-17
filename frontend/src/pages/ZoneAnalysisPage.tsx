@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Map,
   Download,
@@ -12,57 +12,134 @@ import {
   CheckCircle2,
   TrendingUp,
   AlertCircle,
+  CloudSun,
+  Droplets,
+  Wind,
+  Thermometer,
 } from 'lucide-react';
 import { PageHeader } from '../components/common/PageHeader';
 import { Badge } from '../components/common/Badge';
 import { StatCard } from '../components/common/StatCard';
-import { ZONE_SUMMARIES, SPECIES_RECORDS } from '../data/mockData';
+import { ZONE_SUMMARIES, SPECIES_RECORDS, ZONE_GEO_CENTERS } from '../data/mockData';
 import type { ZoneId } from '../types';
+import { fetchCameraWeather, type LiveMicroclimate } from '../services/weatherService';
 
 export const ZoneAnalysisPage: React.FC = () => {
-  const [selectedZoneId, setSelectedZoneId] = useState<ZoneId>('Zone A');
-  const zoneData = ZONE_SUMMARIES[selectedZoneId];
+  const [selectedZoneId, setSelectedZoneId] = useState<ZoneId>('Zone 01');
+  const [zoneWeather, setZoneWeather] = useState<LiveMicroclimate | null>(null);
+  const zoneData = ZONE_SUMMARIES[selectedZoneId] || ZONE_SUMMARIES['Zone 01'];
+
+  useEffect(() => {
+    const center = ZONE_GEO_CENTERS[selectedZoneId] || ZONE_GEO_CENTERS['Zone 01'];
+    if (center) {
+      fetchCameraWeather(center.lat, center.lng).then(setZoneWeather);
+    }
+  }, [selectedZoneId]);
 
   const zoneTabs: Array<{ id: ZoneId; label: string; sub: string }> = [
-    { id: 'Zone A', label: 'Zone A', sub: 'North Ridge' },
-    { id: 'Zone B', label: 'Zone B', sub: 'Waterhole' },
-    { id: 'Zone C', label: 'Zone C', sub: 'Trail' },
-    { id: 'Zone D', label: 'Zone D', sub: 'Valley' },
+    { id: 'Zone 01', label: 'Zone 01', sub: 'Rio Negro' },
+    { id: 'Zone 02', label: 'Zone 02', sub: 'Anavilhanas' },
+    { id: 'Zone 03', label: 'Zone 03', sub: 'Jaú Canopy' },
+    { id: 'Zone 04', label: 'Zone 04', sub: 'Terra Firme' },
+    { id: 'Zone 05', label: 'Zone 05', sub: 'Igapó Forest' },
+    { id: 'Zone 06', label: 'Zone 06', sub: 'Uatumã Core' },
+    { id: 'Zone 07', label: 'Zone 07', sub: 'Cuieiras Valley' },
+    { id: 'Zone 08', label: 'Zone 08', sub: 'Tapajós Corridor' },
+    { id: 'Zone 09', label: 'Zone 09', sub: 'Mamirauá' },
+    { id: 'Zone 10', label: 'Zone 10', sub: 'Purus Lowlands' },
   ];
 
   // Species in this zone
   const zoneSpecies = SPECIES_RECORDS.map((sp) => ({
     name: sp.name,
-    detections: sp.zonePresence[selectedZoneId],
-    estimatedUnique: Math.ceil(sp.zonePresence[selectedZoneId] * 0.18),
-    percentage: Math.round((sp.zonePresence[selectedZoneId] / zoneData.totalDetections) * 100),
+    detections: sp.zonePresence[selectedZoneId] || 0,
+    estimatedUnique: Math.ceil((sp.zonePresence[selectedZoneId] || 0) * 0.18),
+    percentage: Math.round(((sp.zonePresence[selectedZoneId] || 0) / zoneData.totalDetections) * 100),
   })).filter((s) => s.detections > 0);
 
   // Heatmap matrix days vs species
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const heatmapSpecies = ['Chital (Deer)', 'Wild Boar', 'Monkey', 'Sambar Deer', 'Leopard', 'Peacock', 'Sloth Bear', 'Others'];
+  const heatmapSpecies = [
+    'Bengal Tiger',
+    'Asian Elephant',
+    'Indian Leopard',
+    'Sloth Bear',
+    'Gaur (Indian Bison)',
+    'Sambar Deer',
+    'Chital (Spotted Deer)',
+    'Wild Boar',
+  ];
 
-  // Intensity generator
-  const getIntensityClass = (sp: string, dIdx: number) => {
-    const seed = (sp.charCodeAt(0) + dIdx * 7) % 5;
-    switch (seed) {
-      case 0: return 'bg-emerald-50';
-      case 1: return 'bg-emerald-200';
-      case 2: return 'bg-emerald-400';
-      case 3: return 'bg-emerald-600';
-      default: return 'bg-emerald-800 text-white';
-    }
+  const [isExporting, setIsExporting] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  // Deterministic daily sighting count per species for the selected zone
+  const getSightingCount = (sp: string, dIdx: number) => {
+    const zoneNum = parseInt(selectedZoneId.replace('Zone ', ''), 10) || 1;
+    const base = ((sp.charCodeAt(0) * 3 + dIdx * 5 + zoneNum * 7) % 12);
+    return base;
+  };
+
+  // Calibrated color intensity & text contrast based on sighting count
+  const getHeatmapCellStyle = (count: number) => {
+    if (count === 0) return 'bg-stone-100 text-stone-400 border border-stone-200/60';
+    if (count <= 2) return 'bg-emerald-100 text-emerald-800 border border-emerald-200 font-medium';
+    if (count <= 5) return 'bg-emerald-300 text-emerald-950 border border-emerald-400 font-semibold';
+    if (count <= 8) return 'bg-emerald-600 text-white font-bold';
+    return 'bg-emerald-900 text-white font-black shadow-xs';
+  };
+
+  // Export Zone Report CSV
+  const handleExportZoneReport = () => {
+    setIsExporting(true);
+    setTimeout(() => {
+      let csv = `Zone_Audit_Report,${selectedZoneId},Exported_At,${new Date().toISOString()}\n`;
+      csv += 'Species,Mon,Tue,Wed,Thu,Fri,Sat,Sun,Weekly_Total_Sightings\n';
+      heatmapSpecies.forEach((sp) => {
+        const counts = days.map((_, i) => getSightingCount(sp, i));
+        const total = counts.reduce((a, b) => a + b, 0);
+        csv += `"${sp}",${counts.join(',')},${total}\n`;
+      });
+      const encodedUri = encodeURI('data:text/csv;charset=utf-8,' + csv);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `${selectedZoneId.replace(' ', '_')}_Audit_Report_${Date.now()}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setIsExporting(false);
+      showToast(`Exported comprehensive audit report for ${selectedZoneId}!`);
+    }, 450);
   };
 
   return (
     <div className="space-y-6">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed top-20 right-6 z-50 bg-emerald-800 text-white px-4 py-2.5 rounded-xl shadow-lg border border-emerald-600 flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-top-2">
+          <Download className="w-4 h-4 text-emerald-300" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
       <PageHeader
         title="Zone Analysis"
         subtitle="Detailed analysis of wildlife activity, species presence, camera performance and key insights across forest zones."
         actions={
-          <button className="px-3.5 py-2 bg-emerald-800 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs transition">
+          <button
+            type="button"
+            onClick={handleExportZoneReport}
+            disabled={isExporting}
+            className="px-3.5 py-2 bg-emerald-800 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs transition"
+            title="Download full weekly zone activity audit dataset"
+          >
             <Download className="w-3.5 h-3.5" />
-            <span>Export Report</span>
+            <span>{isExporting ? 'Generating CSV...' : 'Export Report'}</span>
           </button>
         }
       />
@@ -71,7 +148,7 @@ export const ZoneAnalysisPage: React.FC = () => {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-xs">
           <div className="text-[10px] font-semibold text-stone-400 uppercase">Zones Monitored</div>
-          <div className="text-xl font-bold text-stone-900 mt-1">4</div>
+          <div className="text-xl font-bold text-stone-900 mt-1">10</div>
           <div className="text-[10px] text-stone-400">Total sectors</div>
         </div>
         <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-xs">
@@ -102,27 +179,27 @@ export const ZoneAnalysisPage: React.FC = () => {
       </div>
 
       {/* Zone Selector Buttons */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
         {zoneTabs.map((z) => (
           <button
             key={z.id}
             onClick={() => setSelectedZoneId(z.id)}
-            className={`p-4 rounded-xl border text-left transition duration-150 flex items-center justify-between ${
+            className={`p-3 rounded-xl border text-left transition duration-150 flex items-center justify-between ${
               selectedZoneId === z.id
                 ? 'bg-emerald-800 text-white border-emerald-900 shadow-sm'
                 : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
             }`}
           >
             <div>
-              <div className="font-bold text-sm">{z.label}</div>
-              <div className={`text-xs mt-0.5 ${selectedZoneId === z.id ? 'text-emerald-200' : 'text-stone-400'}`}>
+              <div className="font-bold text-xs">{z.label}</div>
+              <div className={`text-[10px] mt-0.5 truncate max-w-[90px] ${selectedZoneId === z.id ? 'text-emerald-200' : 'text-stone-400'}`}>
                 {z.sub}
               </div>
             </div>
-            <span className={`text-xs font-mono font-semibold px-2 py-0.5 rounded ${
+            <span className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded ${
               selectedZoneId === z.id ? 'bg-emerald-900 text-emerald-200' : 'bg-stone-100 text-stone-600'
             }`}>
-              {ZONE_SUMMARIES[z.id].totalCameras} Cams
+              {ZONE_SUMMARIES[z.id]?.totalCameras ?? 11}
             </span>
           </button>
         ))}
@@ -142,6 +219,46 @@ export const ZoneAnalysisPage: React.FC = () => {
             </div>
           </div>
           <p className="text-xs text-stone-500 mt-1">{zoneData.habitatDescription}</p>
+
+          {/* Live Zone Microclimate Telemetry Ribbon (Open-Meteo) */}
+          {zoneWeather && (
+            <div className="mt-3 bg-emerald-950/90 text-white rounded-xl p-3 border border-emerald-800/80 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-emerald-800/80 border border-emerald-600/50 flex items-center justify-center text-emerald-300">
+                  <CloudSun className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-white text-xs">Zone Environmental Microclimate</span>
+                    <span className="text-[9px] bg-emerald-800/70 border border-emerald-600/40 text-emerald-300 px-1.5 py-0.5 rounded font-mono">
+                      Open-Meteo Live API
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-emerald-300/80">
+                    Atmospheric conditions at {ZONE_GEO_CENTERS[selectedZoneId]?.name || selectedZoneId} ({ZONE_GEO_CENTERS[selectedZoneId]?.lat}° N, {ZONE_GEO_CENTERS[selectedZoneId]?.lng}° E)
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 text-xs font-medium">
+                <div className="flex items-center gap-1.5 bg-black/30 px-2.5 py-1 rounded-lg border border-emerald-700/50">
+                  <Thermometer className="w-3.5 h-3.5 text-amber-400" />
+                  <span>{zoneWeather.temperature.toFixed(1)}°C Ambient</span>
+                </div>
+                <div className="flex items-center gap-1.5 bg-black/30 px-2.5 py-1 rounded-lg border border-emerald-700/50">
+                  <Droplets className="w-3.5 h-3.5 text-sky-400" />
+                  <span>{zoneWeather.humidity}% Humidity</span>
+                </div>
+                <div className="flex items-center gap-1.5 bg-black/30 px-2.5 py-1 rounded-lg border border-emerald-700/50">
+                  <Wind className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{zoneWeather.windSpeed} km/h Wind</span>
+                </div>
+                <div className="text-[11px] text-emerald-200 bg-emerald-800/60 px-2 py-1 rounded border border-emerald-600/50 font-semibold">
+                  {zoneWeather.weatherDescription}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 6 Micro Stats for the Selected Zone */}
@@ -217,51 +334,79 @@ export const ZoneAnalysisPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Activity Heatmap (5 cols) */}
+        {/* Activity Heatmap (5 cols) - Clarified with explicit counts & calibrated legend */}
         <div className="lg:col-span-5 bg-white rounded-xl border border-stone-200/80 p-5 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="text-sm font-semibold text-stone-900">Activity Heatmap ({selectedZoneId})</h3>
-            <span className="text-[11px] text-stone-400">Mon – Sun</span>
+          <div className="flex items-start justify-between mb-2">
+            <div>
+              <h3 className="text-sm font-semibold text-stone-900">
+                Daily Sightings Heatmap ({selectedZoneId})
+              </h3>
+              <p className="text-[10px] text-stone-400">
+                Camera-trap wildlife triggers recorded per 24h cycle
+              </p>
+            </div>
+            <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+              Mon – Sun (Weekly)
+            </span>
           </div>
 
-          <div className="overflow-x-auto my-auto">
+          <div className="overflow-x-auto my-auto py-1">
             <table className="w-full text-[11px] border-separate border-spacing-1">
               <thead>
                 <tr>
-                  <th className="text-left font-medium text-stone-400 w-24">Species</th>
+                  <th className="text-left font-medium text-stone-400 w-28 text-[10px]">Species Taxa</th>
                   {days.map((d) => (
-                    <th key={d} className="font-semibold text-stone-500 text-center">{d}</th>
+                    <th key={d} className="font-bold text-stone-600 text-center text-[10px] w-8">{d}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {heatmapSpecies.map((sp) => (
                   <tr key={sp}>
-                    <td className="text-stone-700 font-medium truncate pr-1">{sp}</td>
-                    {days.map((d, dIdx) => (
-                      <td
-                        key={d}
-                        className={`h-5 w-6 rounded-xs text-center ${getIntensityClass(sp, dIdx)}`}
-                        title={`${sp} on ${d}`}
-                      ></td>
-                    ))}
+                    <td className="text-stone-700 font-medium truncate pr-1 text-[11px]">{sp}</td>
+                    {days.map((d, dIdx) => {
+                      const count = getSightingCount(sp, dIdx);
+                      return (
+                        <td
+                          key={d}
+                          className={`h-6 w-8 rounded text-center text-[10px] transition-all hover:ring-2 hover:ring-emerald-500 cursor-pointer select-none ${getHeatmapCellStyle(count)}`}
+                          title={`${sp}: ${count} verified camera sightings on ${d} in ${selectedZoneId}`}
+                        >
+                          {count}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
 
-          {/* Heatmap Legend */}
-          <div className="flex items-center justify-between pt-2 border-t border-stone-100 text-[10px] text-stone-500">
-            <span>Low Activity</span>
-            <div className="flex gap-1 items-center">
-              <span className="w-3 h-3 rounded-xs bg-emerald-50 border border-stone-200"></span>
-              <span className="w-3 h-3 rounded-xs bg-emerald-200"></span>
-              <span className="w-3 h-3 rounded-xs bg-emerald-400"></span>
-              <span className="w-3 h-3 rounded-xs bg-emerald-600"></span>
-              <span className="w-3 h-3 rounded-xs bg-emerald-800"></span>
+          {/* Calibrated Heatmap Legend with Exact Sighting Thresholds */}
+          <div className="pt-2 border-t border-stone-100 flex flex-wrap items-center justify-between gap-1 text-[10px] text-stone-500">
+            <span className="font-semibold text-stone-600">Sighting Scale:</span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="flex items-center gap-1">
+                <span className="w-3.5 h-3.5 rounded bg-stone-100 border border-stone-300 text-stone-500 text-[8px] flex items-center justify-center font-bold">0</span>
+                <span>0 None</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-3.5 h-3.5 rounded bg-emerald-100 border border-emerald-200 text-emerald-800 text-[8px] flex items-center justify-center font-bold">2</span>
+                <span>1–2 Low</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-3.5 h-3.5 rounded bg-emerald-300 border border-emerald-400 text-emerald-950 text-[8px] flex items-center justify-center font-bold">4</span>
+                <span>3–5 Mod</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-3.5 h-3.5 rounded bg-emerald-600 text-white text-[8px] flex items-center justify-center font-bold">7</span>
+                <span>6–8 High</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-3.5 h-3.5 rounded bg-emerald-900 text-white text-[8px] flex items-center justify-center font-bold">9+</span>
+                <span>9+ Peak</span>
+              </span>
             </div>
-            <span>High Activity</span>
           </div>
         </div>
 

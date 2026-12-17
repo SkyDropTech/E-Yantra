@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -14,7 +14,15 @@ import {
   Download,
   Sliders,
   AlertTriangle,
+  X,
+  MapPin,
+  Clock,
+  ShieldCheck,
+  CheckCircle2,
+  Play,
+  Pause,
 } from 'lucide-react';
+import { computeAnimalMotionTrack } from '../utils/motionTracking';
 import {
   ResponsiveContainer,
   PieChart,
@@ -42,9 +50,41 @@ import {
   CAMERAS_108,
 } from '../data/mockData';
 import { WildWatchMap } from '../components/map/WildWatchMap';
+import type { Detection } from '../types';
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const [verifiedMap, setVerifiedMap] = useState<Record<string, boolean>>({});
+  const [selectedObservationId, setSelectedObservationId] = useState<string | null>(null);
+
+  // Dynamic AI Wildlife Motion Tracking Simulation (ByteTrack / YOLO)
+  const [isMotionTrackingActive, setIsMotionTrackingActive] = useState(true);
+  const [motionTick, setMotionTick] = useState(0);
+
+  useEffect(() => {
+    if (!isMotionTrackingActive) return;
+    const interval = setInterval(() => {
+      setMotionTick((prev) => prev + 0.08);
+    }, 80);
+    return () => clearInterval(interval);
+  }, [isMotionTrackingActive]);
+
+  const detectionsList = RECENT_DETECTIONS.map((d) => ({
+    ...d,
+    isVerified: verifiedMap[d.id] !== undefined ? verifiedMap[d.id] : d.isVerified,
+  }));
+
+  const selectedObservation = detectionsList.find((d) => d.id === selectedObservationId) || null;
+
+  const toggleVerification = (detectionId: string) => {
+    setVerifiedMap((prev) => ({
+      ...prev,
+      [detectionId]:
+        prev[detectionId] !== undefined
+          ? !prev[detectionId]
+          : !RECENT_DETECTIONS.find((d) => d.id === detectionId)?.isVerified,
+    }));
+  };
 
   return (
     <div className="space-y-6">
@@ -118,7 +158,7 @@ export const DashboardPage: React.FC = () => {
 
           <div className="flex items-center justify-center my-1 relative">
             <div className="w-44 h-44">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height={176}>
                 <PieChart>
                   <Pie
                     data={SPECIES_DISTRIBUTION}
@@ -168,31 +208,36 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3 text-[11px] text-stone-500 mb-2">
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> Chital</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-700"></span> Wild Boar</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500"></span> Leopard</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-slate-400"></span> Others</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-600"></span> Jaguar</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-teal-500"></span> Tapir</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-600"></span> Harpy Eagle</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-stone-400"></span> Others</span>
           </div>
 
           <div className="h-44 w-full">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height={176}>
               <AreaChart data={HOURLY_ACTIVITY_DATA} margin={{ top: 5, right: 10, left: -25, bottom: 0 }}>
                 <defs>
-                  <linearGradient id="chitalGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.4}/>
+                  <linearGradient id="jaguarGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#059669" stopOpacity={0.45}/>
+                    <stop offset="95%" stopColor="#059669" stopOpacity={0}/>
+                  </linearGradient>
+                  <linearGradient id="tapirGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.35}/>
                     <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
                   </linearGradient>
-                  <linearGradient id="boarGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#b45309" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="#b45309" stopOpacity={0}/>
+                  <linearGradient id="eagleGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#d97706" stopOpacity={0.3}/>
+                    <stop offset="95%" stopColor="#d97706" stopOpacity={0}/>
                   </linearGradient>
                 </defs>
                 <XAxis dataKey="time" tick={{ fontSize: 10, fill: '#94a3b8' }} />
                 <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} />
                 <Tooltip contentStyle={{ borderRadius: '8px', fontSize: '11px', border: '1px solid #e2e8f0' }} />
-                <Area type="monotone" dataKey="chital" stroke="#10b981" fillOpacity={1} fill="url(#chitalGrad)" />
-                <Area type="monotone" dataKey="wildBoar" stroke="#b45309" fillOpacity={1} fill="url(#boarGrad)" />
-                <Area type="monotone" dataKey="leopard" stroke="#f59e0b" fillOpacity={0} />
+                <Area type="monotone" dataKey="jaguar" name="Jaguar" stroke="#059669" strokeWidth={2} fillOpacity={1} fill="url(#jaguarGrad)" />
+                <Area type="monotone" dataKey="tapir" name="Tapir" stroke="#10b981" strokeWidth={2} fillOpacity={1} fill="url(#tapirGrad)" />
+                <Area type="monotone" dataKey="harpyEagle" name="Harpy Eagle" stroke="#d97706" strokeWidth={2} fillOpacity={1} fill="url(#eagleGrad)" />
+                <Area type="monotone" dataKey="others" name="Others" stroke="#94a3b8" strokeWidth={1.5} fillOpacity={0} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -229,7 +274,7 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="flex justify-between items-center text-xs pt-2 border-t border-stone-100 text-stone-600">
-            <span>Highest: <strong className="text-emerald-700">Zone 06 (210)</strong></span>
+            <span>Highest: <strong className="text-emerald-700">Zone 06 (190)</strong></span>
             <button
               onClick={() => navigate('/zones')}
               className="text-emerald-700 hover:text-emerald-800 font-semibold text-[11px] flex items-center gap-1"
@@ -258,29 +303,51 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
-            {RECENT_DETECTIONS.map((det) => (
+            {detectionsList.map((det) => (
               <div
                 key={det.id}
-                onClick={() => navigate('/detections')}
-                className="group cursor-pointer rounded-lg border border-stone-200 overflow-hidden bg-stone-50 hover:border-emerald-600 hover:shadow-xs transition"
+                onClick={() => setSelectedObservationId(det.id)}
+                className="group cursor-pointer rounded-lg border border-stone-200 overflow-hidden bg-white hover:border-emerald-600 hover:shadow-md transition duration-200"
               >
-                <div className="relative h-28 w-full overflow-hidden bg-stone-800">
+                <div className="relative h-28 w-full overflow-hidden bg-stone-900">
                   <img
                     src={det.image}
                     alt={det.species}
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                   />
-                  {/* Bounding box simulation pill */}
-                  <div className="absolute top-2 left-2 bg-emerald-600/90 backdrop-blur-xs text-white text-[10px] font-semibold px-2 py-0.5 rounded shadow-xs">
-                    {det.species.split(' ')[0]} {det.confidence}
+                  {/* Bounding box visual overlay */}
+                  {det.boundingBox && (
+                    <div
+                      className="absolute border border-emerald-400/90 bg-emerald-500/10 rounded-xs pointer-events-none"
+                      style={{
+                        left: `${det.boundingBox.x * 100}%`,
+                        top: `${det.boundingBox.y * 100}%`,
+                        width: `${det.boundingBox.width * 100}%`,
+                        height: `${det.boundingBox.height * 100}%`,
+                      }}
+                    />
+                  )}
+                  {/* Detection Badge */}
+                  <div className="absolute top-2 left-2 bg-emerald-700/90 backdrop-blur-xs text-white text-[10px] font-semibold px-2 py-0.5 rounded shadow-xs flex items-center gap-1">
+                    <span>{det.species}</span>
+                    <span className="font-mono text-emerald-200 text-[9px]">{Math.round(det.confidence * 100)}%</span>
                   </div>
+                  {/* Verification Pill */}
+                  {det.isVerified && (
+                    <div className="absolute top-2 right-2 bg-black/60 backdrop-blur-xs text-emerald-400 text-[9px] font-semibold px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                      <CheckCircle2 className="w-2.5 h-2.5" /> Verified
+                    </div>
+                  )}
                 </div>
 
                 <div className="p-2.5 text-xs">
-                  <div className="font-semibold text-stone-800 truncate">{det.species}</div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-stone-900 truncate">{det.species}</span>
+                    <span className="font-mono text-[10px] text-stone-400">{det.cameraId}</span>
+                  </div>
                   <div className="flex items-center justify-between text-[10px] text-stone-500 mt-1">
-                    <span>{det.cameraId}</span>
-                    <span>{det.timestamp.split(' ')[2]} {det.timestamp.split(' ')[3]}</span>
+                    <span className="truncate">{det.behaviour || 'Observed'}</span>
                     <span className="font-medium text-emerald-700">{det.zone}</span>
                   </div>
                 </div>
@@ -448,6 +515,243 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Observation Detail Inspection Modal */}
+      {selectedObservation && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fadeIn">
+          <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-stone-200 flex flex-col max-h-[90vh]">
+            {/* Modal Header */}
+            <div className="px-5 py-3.5 border-b border-stone-100 flex items-center justify-between bg-stone-50/80">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs">
+                  AI
+                </div>
+                <div>
+                  <h3 className="font-bold text-stone-900 text-sm flex items-center gap-2">
+                    {selectedObservation.species}
+                    <span className="italic text-xs font-normal text-stone-500 font-serif">
+                      ({selectedObservation.scientificName || 'Wildlife Species'})
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-stone-500">
+                    Observation #{selectedObservation.id} • Node {selectedObservation.cameraId}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setSelectedObservationId(null)}
+                className="w-7 h-7 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200/60 flex items-center justify-center transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body: Image & Info */}
+            <div className="p-5 space-y-4 overflow-y-auto">
+              {/* Full Image with actual pixel-accurate bounding box & dynamic motion tracking */}
+              <div className="relative rounded-xl overflow-hidden bg-stone-950 aspect-video max-h-72 flex items-center justify-center border border-stone-800 p-2">
+                <div className="relative inline-block max-w-full max-h-full">
+                  <img
+                    src={selectedObservation.image}
+                    alt={selectedObservation.species}
+                    referrerPolicy="no-referrer"
+                    className="max-h-64 w-auto max-w-full object-contain block mx-auto rounded shadow-md"
+                  />
+
+                  {/* Multi-Animal & Single-Animal Dynamic Bounding Box Overlays */}
+                  {selectedObservation.detectedObjects && selectedObservation.detectedObjects.length > 0 ? (
+                    selectedObservation.detectedObjects.map((obj, idx) => {
+                      const track = computeAnimalMotionTrack(
+                        obj.boundingBox,
+                        idx,
+                        motionTick,
+                        selectedObservation.behaviour || 'Walking',
+                        isMotionTrackingActive
+                      );
+                      return (
+                        <div
+                          key={obj.id}
+                          className="absolute border-2 border-emerald-400 bg-emerald-500/15 rounded-xs pointer-events-none transition-all duration-150 ease-out"
+                          style={{
+                            left: `${track.x * 100}%`,
+                            top: `${track.y * 100}%`,
+                            width: `${track.width * 100}%`,
+                            height: `${track.height * 100}%`,
+                          }}
+                        >
+                          <div className="absolute -top-1 -left-1 w-2 h-2 border-t-2 border-l-2 border-emerald-300" />
+                          <div className="absolute -top-1 -right-1 w-2 h-2 border-t-2 border-r-2 border-emerald-300" />
+                          <div className="absolute -bottom-1 -left-1 w-2 h-2 border-b-2 border-l-2 border-emerald-300" />
+                          <div className="absolute -bottom-1 -right-1 w-2 h-2 border-b-2 border-r-2 border-emerald-300" />
+
+                          <div className="absolute -top-5 left-0 bg-emerald-800/95 backdrop-blur-xs text-white font-mono text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs whitespace-nowrap flex items-center gap-1 border border-emerald-600/50">
+                            <span className={`w-1.5 h-1.5 rounded-full ${isMotionTrackingActive ? 'bg-emerald-400 animate-pulse' : 'bg-stone-400'}`} />
+                            <span>{obj.label}</span>
+                            <span className="text-emerald-200">({Math.round(obj.confidence * 100)}%)</span>
+                            {isMotionTrackingActive && (
+                              <span className="text-amber-300 text-[8px] bg-black/50 px-1 rounded">
+                                {track.velocity} m/s
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  ) : selectedObservation.boundingBox ? (() => {
+                    const track = computeAnimalMotionTrack(
+                      selectedObservation.boundingBox,
+                      0,
+                      motionTick,
+                      selectedObservation.behaviour || 'Walking',
+                      isMotionTrackingActive
+                    );
+                    return (
+                      <div
+                        className="absolute border-2 border-emerald-400 bg-emerald-500/15 rounded-xs pointer-events-none transition-all duration-150 ease-out"
+                        style={{
+                          left: `${track.x * 100}%`,
+                          top: `${track.y * 100}%`,
+                          width: `${track.width * 100}%`,
+                          height: `${track.height * 100}%`,
+                        }}
+                      >
+                        <div className="absolute -top-1 -left-1 w-2 h-2 border-t-2 border-l-2 border-emerald-300" />
+                        <div className="absolute -top-1 -right-1 w-2 h-2 border-t-2 border-r-2 border-emerald-300" />
+                        <div className="absolute -bottom-1 -left-1 w-2 h-2 border-b-2 border-l-2 border-emerald-300" />
+                        <div className="absolute -bottom-1 -right-1 w-2 h-2 border-b-2 border-r-2 border-emerald-300" />
+
+                        <div className="absolute -top-5 left-0 bg-emerald-800/95 backdrop-blur-xs text-white font-mono text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs whitespace-nowrap flex items-center gap-1 border border-emerald-600/50">
+                          <span className={`w-1.5 h-1.5 rounded-full ${isMotionTrackingActive ? 'bg-emerald-400 animate-pulse' : 'bg-stone-400'}`} />
+                          <span>{selectedObservation.species}</span>
+                          <span className="text-emerald-200">({Math.round(selectedObservation.confidence * 100)}%)</span>
+                          {isMotionTrackingActive && (
+                            <span className="text-amber-300 text-[8px] bg-black/50 px-1 rounded">
+                              {track.velocity} m/s
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })() : null}
+                </div>
+
+                {/* Bottom Motion Tracking Toggle */}
+                <div className="absolute bottom-2 right-2 z-10">
+                  <button
+                    type="button"
+                    onClick={() => setIsMotionTrackingActive(!isMotionTrackingActive)}
+                    className="px-2.5 py-1 bg-black/80 hover:bg-black text-white text-[10px] font-mono rounded flex items-center gap-1.5 backdrop-blur-xs border border-white/20 transition shadow"
+                  >
+                    {isMotionTrackingActive ? (
+                      <>
+                        <Pause className="w-3 h-3 text-emerald-400" />
+                        <span>Motion Tracking: Active</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3 h-3 text-stone-300" />
+                        <span>Motion Tracking: Paused</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Observation Metadata Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="p-2.5 rounded-lg bg-stone-50 border border-stone-200/60">
+                  <span className="text-[10px] text-stone-400 font-medium block">Camera Trap</span>
+                  <span className="font-bold text-stone-800 font-mono">{selectedObservation.cameraId}</span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-stone-50 border border-stone-200/60">
+                  <span className="text-[10px] text-stone-400 font-medium block">Animal Count</span>
+                  <span className="font-bold text-stone-800 truncate block">
+                    {selectedObservation.count} {selectedObservation.count > 1 ? (selectedObservation.isMultiSpecies ? 'Animals (Multi-Species)' : 'Animals (Pair)') : 'Individual'}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-stone-50 border border-stone-200/60">
+                  <span className="text-[10px] text-stone-400 font-medium block">Behaviour</span>
+                  <span className="font-bold text-emerald-800">{selectedObservation.behaviour || 'Active'}</span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-stone-50 border border-stone-200/60">
+                  <span className="text-[10px] text-stone-400 font-medium block">Confidence</span>
+                  <span className="font-bold text-stone-800 font-mono">{(selectedObservation.confidence * 100).toFixed(1)}%</span>
+                </div>
+              </div>
+
+              {/* Multi-Animal Object List in Modal */}
+              {selectedObservation.detectedObjects && selectedObservation.detectedObjects.length > 1 && (
+                <div className="p-3 rounded-lg bg-stone-50 border border-stone-200/80 space-y-1.5 text-xs">
+                  <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">
+                    Individual Targets In Frame ({selectedObservation.detectedObjects.length}):
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {selectedObservation.detectedObjects.map((obj) => (
+                      <div key={obj.id} className="flex justify-between items-center bg-white p-2 rounded border border-stone-200/60">
+                        <div>
+                          <div className="font-semibold text-stone-800 text-[11px]">{obj.label}</div>
+                          <div className="text-[10px] text-stone-400 italic">{obj.species}</div>
+                        </div>
+                        <span className="font-mono text-emerald-700 font-bold text-[10px] bg-emerald-50 px-1.5 py-0.5 rounded">
+                          {(obj.confidence * 100).toFixed(0)}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Location details */}
+              <div className="flex items-start gap-2 p-3 rounded-lg bg-emerald-50/50 border border-emerald-100 text-xs text-stone-700">
+                <MapPin className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-emerald-900">{selectedObservation.zoneName || selectedObservation.zone}</span>
+                  <p className="text-stone-500 text-[11px] mt-0.5">
+                    {selectedObservation.location.description} (GPS: {selectedObservation.location.lat.toFixed(4)}, {selectedObservation.location.lng.toFixed(4)})
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Actions Footer */}
+            <div className="px-5 py-3 border-t border-stone-100 bg-stone-50 flex items-center justify-between">
+              <button
+                onClick={() => toggleVerification(selectedObservation.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
+                  selectedObservation.isVerified
+                    ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                    : 'bg-stone-200 text-stone-700 hover:bg-stone-300'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{selectedObservation.isVerified ? 'Verified by Ranger' : 'Mark as Verified'}</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setSelectedObservationId(null);
+                    navigate('/cameras');
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-100 text-stone-700 text-xs font-semibold transition"
+                >
+                  Locate Camera
+                </button>
+                <button
+                  onClick={() => {
+                    setSelectedObservationId(null);
+                    navigate('/detections');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-semibold transition flex items-center gap-1"
+                >
+                  View in Archive <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

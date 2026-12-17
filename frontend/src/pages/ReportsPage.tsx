@@ -23,12 +23,14 @@ export const ReportsPage: React.FC = () => {
     setTimeout(() => {
       const csvContent =
         'data:text/csv;charset=utf-8,' +
-        'Record_ID,Camera_ID,Zone,Species,Confidence,Timestamp,Verified\n' +
-        'DET-001,CAM-017,Zone A,Chital (Spotted Deer),0.94,2026-10-01 09:21:10,TRUE\n' +
-        'DET-002,CAM-043,Zone B,Wild Boar,0.88,2026-10-01 09:18:32,TRUE\n' +
-        'DET-003,CAM-068,Zone C,Leopard,0.93,2026-10-01 09:15:47,TRUE\n' +
-        'DET-004,CAM-029,Zone D,Monkey (Rhesus Macaque),0.87,2026-10-01 09:11:05,FALSE\n' +
-        'DET-005,CAM-011,Zone A,Peacock (Indian Peafowl),0.89,2026-10-01 09:08:21,TRUE\n';
+        'Record_ID,Camera_ID,Zone,Species,Scientific_Name,Confidence,Timestamp,Count,Verified\n' +
+        'DET-001,CAM-003,Zone 01,Jaguar,Panthera onca,0.96,2026-10-09 09:42:15,1,TRUE\n' +
+        'DET-002,CAM-028,Zone 03,Harpy Eagle,Harpia harpyja,0.94,2026-10-09 09:28:40,1,TRUE\n' +
+        'DET-003,CAM-039,Zone 04,South American Tapir,Tapirus terrestris,0.91,2026-10-09 09:15:22,1,TRUE\n' +
+        'DET-004,CAM-015,Zone 02,Red Brocket Deer (Pair),Mazama americana,0.95,2026-10-09 08:58:10,2,TRUE\n' +
+        'DET-005,CAM-074,Zone 07,Capybara,Hydrochoerus hydrochaeris,0.93,2026-10-09 08:44:05,1,TRUE\n' +
+        'DET-006,CAM-082,Zone 08,Ocelot,Leopardus pardalis,0.94,2026-10-09 08:21:50,1,TRUE\n' +
+        'DET-007,CAM-092,Zone 09,Savanna Multi-Species (Giraffe & Zebra),Giraffa camelopardalis & Equus quagga,0.96,2026-10-09 07:44:18,4,TRUE\n';
 
       const encodedUri = encodeURI(csvContent);
       const link = document.createElement('a');
@@ -73,11 +75,17 @@ export const ReportsPage: React.FC = () => {
               onChange={(e) => setSelectedZone(e.target.value)}
               className="w-full text-xs bg-stone-50 border border-stone-200 rounded-lg p-2 text-stone-700"
             >
-              <option value="all">All 4 Monitored Zones (A, B, C, D)</option>
-              <option value="Zone A">Zone A - North Ridge</option>
-              <option value="Zone B">Zone B - Waterhole</option>
-              <option value="Zone C">Zone C - Trail</option>
-              <option value="Zone D">Zone D - Valley</option>
+              <option value="all">All 10 Monitored Zones (108 Sensors)</option>
+              <option value="Zone 01">Zone 01 - Rio Negro Basin</option>
+              <option value="Zone 02">Zone 02 - Anavilhanas Archipelago</option>
+              <option value="Zone 03">Zone 03 - Jaú Canopy Corridor</option>
+              <option value="Zone 04">Zone 04 - Terra Firme Plateau</option>
+              <option value="Zone 05">Zone 05 - Igapó Flooded Forest</option>
+              <option value="Zone 06">Zone 06 - Uatumã Biological Reserve</option>
+              <option value="Zone 07">Zone 07 - Cuieiras River Valley</option>
+              <option value="Zone 08">Zone 08 - Tapajós Transition Corridor</option>
+              <option value="Zone 09">Zone 09 - Mamirauá Várzea Wetland</option>
+              <option value="Zone 10">Zone 10 - Purus River Lowlands</option>
             </select>
           </div>
 

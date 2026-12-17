@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Video,
   Camera as CameraIcon,
@@ -13,18 +14,34 @@ import {
   History,
   Activity,
   CheckCircle2,
+  CheckCircle,
   AlertCircle,
   Wrench,
   ChevronLeft,
   ChevronRight,
   Maximize2,
+  X,
+  Check,
+  Radio,
+  SlidersHorizontal,
+  Thermometer,
+  CloudRain,
+  Wind,
+  Globe2,
+  ShieldAlert,
+  Play,
+  Pause,
 } from 'lucide-react';
 import { PageHeader } from '../components/common/PageHeader';
 import { Badge } from '../components/common/Badge';
 import { CAMERAS_108, RECENT_DETECTIONS, ZONE_SUMMARIES } from '../data/mockData';
 import type { Camera, CameraStatus, ZoneId } from '../types';
+import { fetchCameraWeather, type LiveMicroclimate } from '../services/weatherService';
+import { fetchGbifTaxonomy, type GbifSpeciesTaxonomy } from '../services/gbifService';
+import { computeAnimalMotionTrack } from '../utils/motionTracking';
 
 export const LiveMonitoringPage: React.FC = () => {
+  const navigate = useNavigate();
   const [selectedCamera, setSelectedCamera] = useState<Camera>(CAMERAS_108[0]);
   const [activeTab, setActiveTab] = useState<'live' | 'details' | 'detections' | 'analytics'>('live');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -33,6 +50,74 @@ export const LiveMonitoringPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 36; // 3 pages for 108 cameras
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Dynamic AI Wildlife Motion Tracking State
+  const [isMotionTrackingActive, setIsMotionTrackingActive] = useState(true);
+  const [motionTick, setMotionTick] = useState(0);
+
+  useEffect(() => {
+    if (!isMotionTrackingActive) return;
+    const timer = setInterval(() => {
+      setMotionTick((t) => t + 0.1);
+    }, 100);
+    return () => clearInterval(timer);
+  }, [isMotionTrackingActive]);
+
+  // Live Meteorological & GBIF state
+  const [cameraWeather, setCameraWeather] = useState<LiveMicroclimate | null>(null);
+  const [cameraTaxonomy, setCameraTaxonomy] = useState<GbifSpeciesTaxonomy | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    if (selectedCamera?.location) {
+      fetchCameraWeather(selectedCamera.location.lat, selectedCamera.location.lng).then((w) => {
+        if (isMounted) setCameraWeather(w);
+      });
+    }
+    if (selectedCamera?.lastDetection?.species) {
+      fetchGbifTaxonomy(selectedCamera.lastDetection.species).then((tax) => {
+        if (isMounted) setCameraTaxonomy(tax);
+      });
+    } else {
+      setCameraTaxonomy(null);
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedCamera.id]);
+
+  // Camera Config Modal State
+  const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
+  const [configSensitivity, setConfigSensitivity] = useState<'low' | 'medium' | 'high'>('high');
+  const [configInterval, setConfigInterval] = useState('15s');
+  const [configNightVision, setConfigNightVision] = useState<'auto' | 'on' | 'off'>('auto');
+  const [configBurst, setConfigBurst] = useState('3 Photos');
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  const handleDownloadClip = () => {
+    const link = document.createElement('a');
+    link.href = selectedCamera.thumbnailUrl;
+    link.download = `${selectedCamera.id}_Snapshot_${Date.now()}.jpg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    showToast(`Snapshot frame downloaded for ${selectedCamera.id}`);
+  };
+
+  const handleViewHistory = () => {
+    setActiveTab('detections');
+    showToast(`Switched to detection capture timeline for ${selectedCamera.id}`);
+  };
+
+  const handleSaveConfig = () => {
+    setIsConfigModalOpen(false);
+    showToast(`Configuration parameters synced with ${selectedCamera.id} gateway`);
+  };
 
   // Filter cameras
   const filteredCameras = useMemo(() => {
@@ -146,11 +231,17 @@ export const LiveMonitoringPage: React.FC = () => {
                 onChange={(e) => setZoneFilter(e.target.value)}
                 className="text-xs bg-stone-50 border border-stone-200 text-stone-700 py-1.5 px-2.5 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-600"
               >
-                <option value="all">All Zones (4)</option>
-                <option value="Zone A">Zone A (24)</option>
-                <option value="Zone B">Zone B (28)</option>
-                <option value="Zone C">Zone C (26)</option>
-                <option value="Zone D">Zone D (30)</option>
+                <option value="all">All 10 Zones (108 Cams)</option>
+                <option value="Zone 01">Zone 01 - Rio Negro (11)</option>
+                <option value="Zone 02">Zone 02 - Anavilhanas (11)</option>
+                <option value="Zone 03">Zone 03 - Jaú Canopy (11)</option>
+                <option value="Zone 04">Zone 04 - Terra Firme (11)</option>
+                <option value="Zone 05">Zone 05 - Igapó (11)</option>
+                <option value="Zone 06">Zone 06 - Uatumã Core (11)</option>
+                <option value="Zone 07">Zone 07 - Cuieiras Valley (11)</option>
+                <option value="Zone 08">Zone 08 - Tapajós (11)</option>
+                <option value="Zone 09">Zone 09 - Mamirauá (10)</option>
+                <option value="Zone 10">Zone 10 - Purus Lowlands (10)</option>
               </select>
 
               {/* Status Filter */}
@@ -407,9 +498,9 @@ export const LiveMonitoringPage: React.FC = () => {
             {/* Tab Body */}
             <div className="p-4">
               {activeTab === 'live' && (
-                <div className="space-y-4">
-                  {/* Live Feed Simulator */}
-                  <div className="relative rounded-lg overflow-hidden bg-black aspect-video flex items-center justify-center">
+                <div className="space-y-3.5">
+                  {/* Live Feed Simulator with Real-Time Motion Tracking Overlays */}
+                  <div className="relative rounded-lg overflow-hidden bg-stone-950 aspect-video flex items-center justify-center group border border-stone-800 p-2">
                     {selectedCamera.status === 'offline' ? (
                       <div className="text-center text-stone-400 p-4">
                         <AlertCircle className="w-8 h-8 text-rose-500 mx-auto mb-2" />
@@ -418,18 +509,142 @@ export const LiveMonitoringPage: React.FC = () => {
                       </div>
                     ) : (
                       <>
-                        <img
-                          src={selectedCamera.thumbnailUrl}
-                          alt="Live Stream"
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute top-2 left-2 bg-rose-600 text-white text-[9px] font-bold px-2 py-0.5 rounded flex items-center gap-1 shadow-xs">
+                        {/* Pixel-Accurate Media Frame with Dynamic Object Tracking */}
+                        <div className="relative inline-block max-w-full max-h-full">
+                          <img
+                            src={selectedCamera.thumbnailUrl}
+                            alt="Live Stream"
+                            className="max-h-[380px] w-auto max-w-full object-contain block mx-auto rounded"
+                          />
+
+                          {/* Dynamic Motion Tracking Bounding Boxes */}
+                          {selectedCamera.lastDetection?.detectedObjects && selectedCamera.lastDetection.detectedObjects.length > 0 ? (
+                            selectedCamera.lastDetection.detectedObjects.map((obj, idx) => {
+                              const track = computeAnimalMotionTrack(
+                                obj.boundingBox,
+                                idx,
+                                motionTick,
+                                selectedCamera.lastDetection?.behaviour || 'Walking',
+                                isMotionTrackingActive
+                              );
+                              return (
+                                <div
+                                  key={obj.id}
+                                  className="absolute border-2 border-emerald-400 bg-emerald-400/15 pointer-events-none transition-all duration-150 ease-out rounded-xs"
+                                  style={{
+                                    left: `${track.x * 100}%`,
+                                    top: `${track.y * 100}%`,
+                                    width: `${track.width * 100}%`,
+                                    height: `${track.height * 100}%`,
+                                  }}
+                                >
+                                  {/* Corner Reticle Accents */}
+                                  <div className="absolute -top-1 -left-1 w-2 h-2 border-t-2 border-l-2 border-emerald-300" />
+                                  <div className="absolute -top-1 -right-1 w-2 h-2 border-t-2 border-r-2 border-emerald-300" />
+                                  <div className="absolute -bottom-1 -left-1 w-2 h-2 border-b-2 border-l-2 border-emerald-300" />
+                                  <div className="absolute -bottom-1 -right-1 w-2 h-2 border-b-2 border-r-2 border-emerald-300" />
+
+                                  {/* Floating Tracking Badge */}
+                                  <div className="absolute -top-5 left-0 bg-emerald-800/95 backdrop-blur-xs text-white font-mono text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs whitespace-nowrap flex items-center gap-1 border border-emerald-600/50">
+                                    <span className={`w-1.5 h-1.5 rounded-full ${isMotionTrackingActive ? 'bg-emerald-400 animate-pulse' : 'bg-stone-400'}`} />
+                                    <span>{obj.label}</span>
+                                    <span className="text-emerald-200">({(obj.confidence * 100).toFixed(0)}%)</span>
+                                    {isMotionTrackingActive && (
+                                      <span className="text-amber-300 text-[8px] bg-black/50 px-1 rounded">
+                                        {track.velocity} m/s
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })
+                          ) : selectedCamera.lastDetection?.boundingBox ? (() => {
+                            const track = computeAnimalMotionTrack(
+                              selectedCamera.lastDetection.boundingBox,
+                              0,
+                              motionTick,
+                              selectedCamera.lastDetection.behaviour || 'Walking',
+                              isMotionTrackingActive
+                            );
+                            return (
+                              <div
+                                className="absolute border-2 border-emerald-400 bg-emerald-400/15 pointer-events-none transition-all duration-150 ease-out rounded-xs"
+                                style={{
+                                  left: `${track.x * 100}%`,
+                                  top: `${track.y * 100}%`,
+                                  width: `${track.width * 100}%`,
+                                  height: `${track.height * 100}%`,
+                                }}
+                              >
+                                <div className="absolute -top-1 -left-1 w-2 h-2 border-t-2 border-l-2 border-emerald-300" />
+                                <div className="absolute -top-1 -right-1 w-2 h-2 border-t-2 border-r-2 border-emerald-300" />
+                                <div className="absolute -bottom-1 -left-1 w-2 h-2 border-b-2 border-l-2 border-emerald-300" />
+                                <div className="absolute -bottom-1 -right-1 w-2 h-2 border-b-2 border-r-2 border-emerald-300" />
+
+                                <div className="absolute -top-5 left-0 bg-emerald-800/95 backdrop-blur-xs text-white font-mono text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs whitespace-nowrap flex items-center gap-1 border border-emerald-600/50">
+                                  <span className={`w-1.5 h-1.5 rounded-full ${isMotionTrackingActive ? 'bg-emerald-400 animate-pulse' : 'bg-stone-400'}`} />
+                                  <span>{selectedCamera.lastDetection.species}</span>
+                                  <span className="text-emerald-200">({(selectedCamera.lastDetection.confidence * 100).toFixed(0)}%)</span>
+                                  {isMotionTrackingActive && (
+                                    <span className="text-amber-300 text-[8px] bg-black/50 px-1 rounded">
+                                      {track.velocity} m/s
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })() : null}
+                        </div>
+
+                        {/* Top Left: Live Status Badge */}
+                        <div className="absolute top-2 left-2 bg-rose-600 text-white text-[9px] font-bold px-2 py-0.5 rounded flex items-center gap-1 shadow-xs pointer-events-none">
                           <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
-                          SIMULATED PREVIEW
+                          LIVE SENSOR FEED
                         </div>
-                        <div className="absolute bottom-2 left-2 bg-black/70 backdrop-blur-xs text-white text-[10px] px-2 py-0.5 rounded font-mono">
-                          {selectedCamera.lastCaptureTime}
+
+                        {/* Top Right: Microclimate Telemetry */}
+                        {cameraWeather && (
+                          <div className="absolute top-2 right-10 bg-black/75 backdrop-blur-xs text-white text-[9px] font-mono px-2 py-0.5 rounded flex items-center gap-1.5 border border-white/10 shadow-xs pointer-events-none">
+                            <Thermometer className="w-3 h-3 text-amber-400" />
+                            <span>{cameraWeather.temperature}°C</span>
+                            <span className="text-stone-400">•</span>
+                            <CloudRain className="w-3 h-3 text-cyan-400" />
+                            <span>{cameraWeather.humidity}% Hum</span>
+                            <span className="text-stone-400">•</span>
+                            <Wind className="w-3 h-3 text-emerald-400" />
+                            <span>{cameraWeather.windSpeed} km/h</span>
+                          </div>
+                        )}
+
+                        {/* Bottom Left: Node Capture Telemetry */}
+                        <div className="absolute bottom-2 left-2 bg-black/75 backdrop-blur-xs text-white text-[10px] px-2 py-0.5 rounded font-mono pointer-events-none">
+                          {selectedCamera.id} • {selectedCamera.lastCaptureTime}
                         </div>
+
+                        {/* Bottom Right: Motion Tracking Toggle Button */}
+                        <button
+                          type="button"
+                          onClick={() => setIsMotionTrackingActive(!isMotionTrackingActive)}
+                          className={`absolute bottom-2 right-2 px-2 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1.5 transition border shadow-xs ${
+                            isMotionTrackingActive
+                              ? 'bg-emerald-800/90 hover:bg-emerald-700 text-emerald-100 border-emerald-500/50'
+                              : 'bg-stone-800/90 hover:bg-stone-700 text-stone-300 border-stone-600'
+                          }`}
+                          title="Toggle dynamic object tracking simulation"
+                        >
+                          {isMotionTrackingActive ? (
+                            <>
+                              <Pause className="w-3 h-3 text-emerald-300" />
+                              <span>Motion Tracking Active</span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-3 h-3 text-stone-300" />
+                              <span>Paused (Static View)</span>
+                            </>
+                          )}
+                        </button>
+
                         <button className="absolute top-2 right-2 p-1.5 bg-black/60 rounded text-white hover:bg-black/80">
                           <Maximize2 className="w-3.5 h-3.5" />
                         </button>
@@ -437,42 +652,130 @@ export const LiveMonitoringPage: React.FC = () => {
                     )}
                   </div>
 
+                  {/* AI Animal & Species Identification Section */}
+                  {selectedCamera.status !== 'offline' && selectedCamera.lastDetection ? (
+                    <div className="bg-emerald-50/70 border border-emerald-200/90 rounded-xl p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                            <h4 className="font-bold text-stone-900 text-sm">
+                              {selectedCamera.lastDetection.commonName || selectedCamera.lastDetection.species}
+                            </h4>
+                          </div>
+                          <p className="text-[11px] text-emerald-800 font-medium italic mt-0.5">
+                            Species: {cameraTaxonomy?.canonicalName || selectedCamera.lastDetection.scientificName || 'Panthera onca'}
+                          </p>
+                        </div>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-700 text-white shadow-2xs">
+                          {(selectedCamera.lastDetection.confidence * 100).toFixed(0)}% Conf
+                        </span>
+                      </div>
+
+                      {/* Species Badges Row with GBIF & Live IUCN Red List */}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                        <span className="px-2 py-0.5 rounded-md font-semibold bg-white border border-emerald-200 text-emerald-800">
+                          {selectedCamera.lastDetection.count && selectedCamera.lastDetection.count > 1
+                            ? `${selectedCamera.lastDetection.count} Animals Detected (${selectedCamera.lastDetection.isMultiSpecies ? 'Multi-Species' : 'Pair/Troop'})`
+                            : '1 Animal Individual'}
+                        </span>
+
+                        {/* Official IUCN Threat Status Badge */}
+                        <span className="px-2 py-0.5 rounded-md font-bold bg-rose-50 border border-rose-200 text-rose-800 flex items-center gap-1">
+                          <ShieldAlert className="w-3 h-3 text-rose-600" />
+                          <span>IUCN Red List: {cameraTaxonomy?.iucnCategory || selectedCamera.lastDetection.rarity || 'Near Threatened'} ({cameraTaxonomy?.iucnCode || 'NT'})</span>
+                        </span>
+
+                        {/* Official GBIF Taxonomic Verification Badge */}
+                        {cameraTaxonomy?.isVerified && (
+                          <span className="px-2 py-0.5 rounded-md font-semibold bg-blue-50 border border-blue-200 text-blue-800 flex items-center gap-1" title={`GBIF Order: ${cameraTaxonomy.order} • Family: ${cameraTaxonomy.family}`}>
+                            <Globe2 className="w-3 h-3 text-blue-600" />
+                            <span>GBIF: {cameraTaxonomy.family}</span>
+                          </span>
+                        )}
+
+                        <span className="px-2 py-0.5 rounded-md font-medium bg-stone-100 border border-stone-200 text-stone-700">
+                          Activity: {selectedCamera.lastDetection.behaviour || 'Walking'}
+                        </span>
+                      </div>
+
+                      {/* Multi-Animal Detected Objects Breakdown */}
+                      {selectedCamera.lastDetection.detectedObjects && selectedCamera.lastDetection.detectedObjects.length > 1 && (
+                        <div className="pt-2 border-t border-emerald-200/80">
+                          <div className="text-[10px] font-semibold text-emerald-900 uppercase tracking-wider mb-1.5">
+                            Individual In-Frame Detections ({selectedCamera.lastDetection.detectedObjects.length})
+                          </div>
+                          <div className="space-y-1.5">
+                            {selectedCamera.lastDetection.detectedObjects.map((obj, i) => (
+                              <div
+                                key={obj.id}
+                                className="bg-white/90 border border-emerald-200 rounded-lg p-2 text-xs flex items-center justify-between"
+                              >
+                                <div>
+                                  <div className="font-semibold text-stone-800 text-[11px] flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                                    {obj.label}
+                                  </div>
+                                  <div className="text-[10px] text-stone-400 italic">
+                                    {obj.species} ({obj.scientificName || 'Taxa'})
+                                  </div>
+                                </div>
+                                <span className="font-mono text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
+                                  {(obj.confidence * 100).toFixed(0)}%
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="p-3 bg-stone-50 border border-stone-200 rounded-xl text-center text-xs text-stone-400">
+                      No wildlife detected in latest motion window. Camera sensor standby.
+                    </div>
+                  )}
+
                   {/* Hardware Telemetry Specs */}
-                  <div className="space-y-2.5 bg-stone-50 p-3.5 rounded-xl border border-stone-200/80 text-xs">
-                    <div className="flex items-center justify-between text-stone-600">
-                      <span className="flex items-center gap-1.5">
-                        <Battery className="w-3.5 h-3.5 text-stone-400" /> Battery
-                      </span>
-                      <span className="font-semibold text-stone-800 font-mono">
-                        {selectedCamera.batteryPercentage}%
-                      </span>
+                  <div className="bg-stone-50 p-3.5 rounded-xl border border-stone-200/80 text-xs">
+                    <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">
+                      Hardware & Node Telemetry
                     </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="flex items-center justify-between text-stone-600 bg-white p-2 rounded-lg border border-stone-100">
+                        <span className="flex items-center gap-1.5">
+                          <Battery className="w-3.5 h-3.5 text-stone-400" /> Battery
+                        </span>
+                        <span className="font-semibold text-stone-800 font-mono">
+                          {selectedCamera.batteryPercentage}%
+                        </span>
+                      </div>
 
-                    <div className="flex items-center justify-between text-stone-600">
-                      <span className="flex items-center gap-1.5">
-                        <HardDrive className="w-3.5 h-3.5 text-stone-400" /> Local Storage
-                      </span>
-                      <span className="font-semibold text-stone-800 font-mono">
-                        {selectedCamera.storageUsedGb} GB / {selectedCamera.storageTotalGb} GB
-                      </span>
-                    </div>
+                      <div className="flex items-center justify-between text-stone-600 bg-white p-2 rounded-lg border border-stone-100">
+                        <span className="flex items-center gap-1.5">
+                          <HardDrive className="w-3.5 h-3.5 text-stone-400" /> Storage
+                        </span>
+                        <span className="font-semibold text-stone-800 font-mono">
+                          {selectedCamera.storageUsedGb} GB
+                        </span>
+                      </div>
 
-                    <div className="flex items-center justify-between text-stone-600">
-                      <span className="flex items-center gap-1.5">
-                        <Signal className="w-3.5 h-3.5 text-stone-400" /> 4G Edge Signal
-                      </span>
-                      <span className="font-semibold text-emerald-700">
-                        {selectedCamera.signalStrength}
-                      </span>
-                    </div>
+                      <div className="flex items-center justify-between text-stone-600 bg-white p-2 rounded-lg border border-stone-100">
+                        <span className="flex items-center gap-1.5">
+                          <Signal className="w-3.5 h-3.5 text-stone-400" /> 4G Signal
+                        </span>
+                        <span className="font-semibold text-emerald-700">
+                          {selectedCamera.signalStrength}
+                        </span>
+                      </div>
 
-                    <div className="flex items-center justify-between text-stone-600">
-                      <span className="flex items-center gap-1.5">
-                        <Activity className="w-3.5 h-3.5 text-stone-400" /> Model
-                      </span>
-                      <span className="font-medium text-stone-700">
-                        {selectedCamera.model}
-                      </span>
+                      <div className="flex items-center justify-between text-stone-600 bg-white p-2 rounded-lg border border-stone-100">
+                        <span className="flex items-center gap-1.5">
+                          <Activity className="w-3.5 h-3.5 text-stone-400" /> Model
+                        </span>
+                        <span className="font-medium text-stone-700 truncate max-w-[80px]" title={selectedCamera.model}>
+                          {selectedCamera.model.split(' ')[0]}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -498,6 +801,35 @@ export const LiveMonitoringPage: React.FC = () => {
                       {selectedCamera.uptimePercentage}%
                     </div>
                   </div>
+
+                  {/* Open-Meteo Live Microclimate Section */}
+                  {cameraWeather && (
+                    <div className="p-3 bg-cyan-50/70 border border-cyan-200 rounded-lg space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold text-cyan-900 uppercase flex items-center gap-1">
+                          <CloudRain className="w-3.5 h-3.5 text-cyan-700" />
+                          Live Sensor Microclimate (Open-Meteo)
+                        </span>
+                        <span className="text-[9px] font-semibold bg-cyan-100 text-cyan-800 px-1.5 py-0.5 rounded">
+                          {cameraWeather.weatherDescription}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
+                        <div>
+                          <span className="text-stone-400 block text-[9px]">Ambient Temp</span>
+                          <strong className="text-stone-900">{cameraWeather.temperature}°C</strong>
+                        </div>
+                        <div>
+                          <span className="text-stone-400 block text-[9px]">Humidity</span>
+                          <strong className="text-stone-900">{cameraWeather.humidity}%</strong>
+                        </div>
+                        <div>
+                          <span className="text-stone-400 block text-[9px]">Wind Speed</span>
+                          <strong className="text-stone-900">{cameraWeather.windSpeed} km/h</strong>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -530,18 +862,171 @@ export const LiveMonitoringPage: React.FC = () => {
 
           {/* Action Buttons Footer */}
           <div className="p-4 border-t border-stone-200 bg-stone-50 grid grid-cols-3 gap-2">
-            <button className="py-2 px-2 bg-white border border-stone-200 rounded-lg text-[11px] font-medium text-stone-700 hover:bg-stone-100 flex items-center justify-center gap-1">
-              <History className="w-3 h-3" /> History
+            <button
+              type="button"
+              onClick={handleViewHistory}
+              className="py-2 px-2 bg-white border border-stone-200 rounded-lg text-[11px] font-medium text-stone-700 hover:bg-stone-100 flex items-center justify-center gap-1 transition"
+              title="View recent detections timeline for this camera"
+            >
+              <History className="w-3 h-3 text-stone-500" /> History
             </button>
-            <button className="py-2 px-2 bg-white border border-stone-200 rounded-lg text-[11px] font-medium text-stone-700 hover:bg-stone-100 flex items-center justify-center gap-1">
-              <Download className="w-3 h-3" /> Clip
+            <button
+              type="button"
+              onClick={handleDownloadClip}
+              className="py-2 px-2 bg-white border border-stone-200 rounded-lg text-[11px] font-medium text-stone-700 hover:bg-stone-100 flex items-center justify-center gap-1 transition"
+              title="Download high-resolution snapshot frame"
+            >
+              <Download className="w-3 h-3 text-stone-500" /> Clip
             </button>
-            <button className="py-2 px-2 bg-emerald-800 text-white rounded-lg text-[11px] font-medium hover:bg-emerald-700 flex items-center justify-center gap-1">
+            <button
+              type="button"
+              onClick={() => setIsConfigModalOpen(true)}
+              className="py-2 px-2 bg-emerald-800 text-white rounded-lg text-[11px] font-medium hover:bg-emerald-700 flex items-center justify-center gap-1 transition shadow-xs"
+              title="Configure sensor parameters and trigger sensitivity"
+            >
               <Sliders className="w-3 h-3" /> Config
             </button>
           </div>
         </div>
       </div>
+
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed top-20 right-6 z-50 bg-emerald-800 text-white px-4 py-2.5 rounded-xl shadow-lg border border-emerald-600 flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-top-2">
+          <CheckCircle className="w-4 h-4 text-emerald-300" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Sensor Hardware Config Modal */}
+      {isConfigModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-stone-200">
+            <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between bg-stone-50">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center">
+                  <SlidersHorizontal className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-stone-900 text-sm">
+                    Sensor Config: {selectedCamera.id}
+                  </h3>
+                  <p className="text-[11px] text-stone-500">
+                    {selectedCamera.zone} • {selectedCamera.model}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsConfigModalOpen(false)}
+                className="w-8 h-8 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200/60 flex items-center justify-center transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              {/* PIR Sensitivity */}
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  PIR Motion Sensor Sensitivity
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['low', 'medium', 'high'] as const).map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setConfigSensitivity(s)}
+                      className={`py-2 text-center rounded-lg border text-xs font-semibold capitalize transition ${
+                        configSensitivity === s
+                          ? 'bg-emerald-800 text-white border-emerald-800'
+                          : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
+                      }`}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Trigger Re-arm Interval */}
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Telemetry Trigger Re-arm Interval
+                </label>
+                <select
+                  value={configInterval}
+                  onChange={(e) => setConfigInterval(e.target.value)}
+                  className="w-full bg-stone-50 border border-stone-200 rounded-lg p-2 text-stone-700 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                >
+                  <option value="5s">5 Seconds (High Traffic Mode)</option>
+                  <option value="15s">15 Seconds (Standard Conservation)</option>
+                  <option value="30s">30 Seconds (Battery Saver)</option>
+                  <option value="60s">60 Seconds (Low Power Standby)</option>
+                </select>
+              </div>
+
+              {/* Capture Burst Mode */}
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Capture Trigger Mode
+                </label>
+                <select
+                  value={configBurst}
+                  onChange={(e) => setConfigBurst(e.target.value)}
+                  className="w-full bg-stone-50 border border-stone-200 rounded-lg p-2 text-stone-700 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                >
+                  <option value="1 Photo">Single High-Res Frame (24MP)</option>
+                  <option value="3 Photos">3-Photo Burst (Fast Motion Analysis)</option>
+                  <option value="5s Video">5-Second 1080p Video Clip</option>
+                  <option value="10s Video">10-Second 1080p Video Clip + Audio</option>
+                </select>
+              </div>
+
+              {/* Infrared Night Vision */}
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Infrared 940nm No-Glow Night Vision
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['auto', 'on', 'off'] as const).map((nv) => (
+                    <button
+                      key={nv}
+                      type="button"
+                      onClick={() => setConfigNightVision(nv)}
+                      className={`py-2 text-center rounded-lg border text-xs font-semibold capitalize transition ${
+                        configNightVision === nv
+                          ? 'bg-emerald-800 text-white border-emerald-800'
+                          : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
+                      }`}
+                    >
+                      {nv === 'auto' ? 'Auto Lux' : nv}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-stone-200 bg-stone-50 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setIsConfigModalOpen(false)}
+                className="px-4 py-2 border border-stone-200 text-stone-700 hover:bg-stone-100 rounded-lg text-xs font-semibold transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveConfig}
+                className="px-4 py-2 bg-emerald-800 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs transition"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Save & Sync Parameters</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

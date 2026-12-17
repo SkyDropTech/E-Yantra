@@ -20,10 +20,20 @@ export type ZoneId =
   | string;
 
 export interface BoundingBox {
-  x: number;      // 0-1 normalized or pixel coordinates
+  x: number;      // 0-1 normalized coordinates (0 to 1)
   y: number;
   width: number;
   height: number;
+}
+
+export interface DetectedAnimalObject {
+  id: string;
+  species: string;
+  scientificName?: string;
+  commonName?: string;
+  label: string;
+  confidence: number;
+  boundingBox: BoundingBox;
 }
 
 export interface Detection {
@@ -43,10 +53,13 @@ export interface Detection {
     description: string;
   };
   count: number;
-  behaviour?: 'Walking' | 'Foraging' | 'Resting' | 'Running' | 'Sitting' | 'Standing';
+  behaviour?: 'Walking' | 'Foraging' | 'Resting' | 'Running' | 'Sitting' | 'Standing' | 'Swimming' | 'Perched' | 'Basking' | 'Surfacing' | string;
   boundingBox?: BoundingBox;
+  detectedObjects?: DetectedAnimalObject[];
+  isMultiSpecies?: boolean;
   isVerified?: boolean;
   isRare?: boolean;
+  rarity?: string;
 }
 
 export interface Camera {
@@ -64,8 +77,16 @@ export interface Camera {
   lastCaptureTime: string;
   lastDetection?: {
     species: string;
+    scientificName?: string;
+    commonName?: string;
     timestamp: string;
     confidence: number;
+    count?: number;
+    behaviour?: string;
+    rarity?: string;
+    boundingBox?: BoundingBox;
+    detectedObjects?: DetectedAnimalObject[];
+    isMultiSpecies?: boolean;
   };
   location: {
     lat: number;
@@ -85,11 +106,11 @@ export interface SpeciesRecord {
   id: string;
   name: string;
   scientificName: string;
-  category: 'Mammal' | 'Bird' | 'Reptile';
+  category: 'Mammal' | 'Bird' | 'Reptile' | 'Insect' | 'Mollusk' | string;
   totalDetections: number;
   estimatedUnique: number;
   percentage: number;
-  rarity: 'Common' | 'Vulnerable' | 'Endangered' | 'Rare' | 'Near Threatened';
+  rarity: 'Common' | 'Vulnerable' | 'Endangered' | 'Rare' | 'Near Threatened' | 'Protected' | string;
   lastSightingTime: string;
   lastCameraId: string;
   zonePresence: Record<string, number>;
@@ -138,3 +159,19 @@ export interface TelemetryResource {
   activeCamerasCount: number;
   totalCamerasCount: number;
 }
+
+export interface VideoTemporalTrack {
+  id: string;
+  trackId: string;
+  species: string;
+  scientificName?: string;
+  label: string;
+  confidence: number;
+  startTime: number; // in seconds
+  endTime: number;   // in seconds
+  startBox: BoundingBox;
+  endBox: BoundingBox;
+  behaviour?: string;
+  colorTheme?: 'emerald' | 'amber' | 'cyan' | 'purple' | 'rose';
+}
+
